@@ -64,5 +64,10 @@ from the Java implementation, and the community-module operators (21 of 21 runna
 - A liveness violation prints "Temporal properties were violated." as TLC 2.19 does; newer TLC
   names the violated properties.
 - TLC's warnings and the "Trace exploration spec path" line are not printed.
+- Periodic liveness checking (TLC's default, `-lncheck default`): TLC checks the partial state graph 3 s
+  after the search starts and then once a minute, by the clock; everystate when 65536 states have been
+  expanded and then at every fourfold growth. When such a check finds a violation, the run stops with
+  exit status 13 in both, at a different point, so the state counts and the counterexample differ (TLC's
+  differ from run to run). With `-lncheck final` both check once, on the complete graph.
 - `RandomElement` and the `Randomization` module use a different generator.
 - Reproductions of behaviours fixed during the port are in `test/regress/port/` and run as part of `npm test`.

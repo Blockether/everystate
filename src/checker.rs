@@ -55,9 +55,29 @@ pub trait Events {
 pub struct NoEvents;
 impl Events for NoEvents {}
 
+/// When temporal properties are checked (TLC's `-lncheck`; see "Periodic liveness checking" in liveness.rs).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum LnCheck {
+    /// TLC's default: on the partial state graph during the search, the first time when `first`
+    /// states have been expanded, and on the complete graph at the end.
+    Periodic { first: usize },
+    /// `-lncheck final` (and `seqfinal`): only on the complete graph.
+    Final,
+    /// `-lncheck off`: never. TLC then reports success whatever the temporal properties say.
+    Off,
+}
+/// The number of expanded states at which the first periodic liveness check runs.
+pub const LNCHECK_FIRST: usize = 1 << 16;
+impl Default for LnCheck {
+    fn default() -> LnCheck {
+        LnCheck::Periodic { first: LNCHECK_FIRST }
+    }
+}
+
 pub struct CheckOptions {
     pub check_deadlock: bool,
     pub record_graph: bool,
+    pub lncheck: LnCheck,
     /// parallel breadth-first search (`-workers N`, N > 1); None = one worker
     pub par: Option<ParConfig>,
 }
@@ -341,6 +361,14 @@ pub struct Checker<'a> {
     pub(crate) last_progress: f64,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) t_start: f64,
+    /// Periodic liveness checking: the temporal formulas with what earlier checks computed, and the
+    /// number of expanded states (`head`) at which the next check runs; usize::MAX = never, which is
+    /// all a model without temporal properties pays (one comparison per expanded state).
+    pub(crate) live: Option<Box<crate::liveness::PreparedLiveness>>,
+    pub(crate) live_next: usize,
+    /// what a periodic check found while the parallel search was merging a level
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) live_hit: Option<CheckResult>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) par: Option<Box<crate::par::Par>>,
     /// Successors are kept as rows of a reusable buffer and a state is allocated only when its fingerprint
@@ -439,6 +467,9 @@ impl<'a> Checker<'a> {
             level_end: usize::MAX,
             last_progress: 0.0,
             t_start: 0.0,
+            live: None,
+            live_next: usize::MAX,
+            live_hit: None,
             #[cfg(not(target_arch = "wasm32"))]
             par: None,
         }
@@ -1078,11 +1109,25 @@ impl<'a> Checker<'a> {
         }
         while self.head < self.states.len() && !ev.stats.stop_requested.get() {
             let sid = self.head;
+            if sid == self.live_next {
+                // a periodic liveness check is due before state `sid` is expanded (par.rs: the same
+                // test in the merge, so that the check sees the same graph with any number of workers)
+                self.sync_stats();
+                // the check reads the expanded states, which the parallel search may hold as bytes only
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::par::materialize_upto(self, sid);
+                if let Some(r) = crate::liveness::periodic(self, events) {
+                    return r;
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             if sid == self.level_end {
                 // a level starts here: it is searched by the workers when that pays
                 self.level_end = self.states.len();
                 if crate::par::level(self, events) {
+                    if let Some(r) = self.live_hit.take() {
+                        return r;
+                    }
                     continue;
                 }
             }
