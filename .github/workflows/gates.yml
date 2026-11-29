@@ -1,7 +1,7 @@
 name: Gates
 # The conformance gates of scripts/gates.mjs against the pinned reference material (scripts/fetch-refs.sh).
-# Left out here: the tlc gate (TLC's own test models: about 25 minutes and several GB of memory); run it
-# locally with `npm run gates` before a release.
+# Left out here: the tlc gate (TLC's own test models: about six minutes on four cores, and one model that
+# takes up to 8 GB of address space before it is stopped); run it locally with `npm run gates` before a release.
 on:
   push:
     branches: [main]

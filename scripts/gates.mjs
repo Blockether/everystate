@@ -10,7 +10,7 @@
 //   pcal        `everystate pcal` against the Java PlusCal translator (needs java and tla2tools.jar)
 //   tlc         TLC's own test models against the results of Java TLC recorded in test/tlc/tlc-cache.json;
 //               the models that do not pass must be exactly those of test/tlc/expected-nonpass.txt
-//               (about 25 minutes; java is needed only for a model missing from the cache)
+//               (about six minutes; java is needed only for a model missing from the cache)
 //
 // The reference material is read from $EVERYSTATE_REFS (default refs/; scripts/fetch-refs.sh fetches it).
 // The binary is target/release/everystate, or EVERYSTATE_CMD. The output of each gate is kept in a log
