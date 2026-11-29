@@ -1,7 +1,9 @@
 # everystate
 
-A TLA+ model checker with no Java dependency, written in Rust. It reads ordinary `.tla` specs and
-TLC `.cfg` files, checks every reachable state, and reports results in TLC's format.
+A lightning-fast TLA+ model checker. It reads `.tla` specs and TLC `.cfg` files, checks every
+reachable state, and reports results in TLC's format. No Java needed.
+
+Find race conditions, deadlocks and lost updates in your design before they reach your code.
 
 ```text
 > use everystate's formal verification skill to find race conditions in my amazing software
