@@ -10,8 +10,10 @@ figure /usr/bin/time -v prints) come from wait4; the store reports its bytes on 
 waits until no other cargo, rustc, everystate, java or `node scripts` process is running.
 
 Parts: stores  mem, bin, json and sqlite on every model, in turn within each round
+       live    the same on two models with temporal properties (liveness reads states in any order)
        iface   the branch in memory against --base (a build of origin/main) and --plain (the branch
                built without the sqlite feature), CPU seconds, 5 rounds
+       (iface, save and live leave the largest model out)
        chunk   the binary store with chunks of 1 to 64 MB, with and without copying shared variables
        save    EVERYSTATE_STORE_SAVE: write a finished in-memory run in each format and read it back
 """
@@ -35,6 +37,7 @@ MODELS = [  # name, directory, cfg, spec
     ('Commit8', BIG, 'Commit8.cfg', 'Commit.tla'), ('Philosophers7', BIG, 'Philosophers7.cfg', 'Philosophers.tla'),
 ]
 BIGGEST = 'Philosophers7'
+LIVE = [('EWD998PCal', EX + '/ewd998', 'EWD998PCal.cfg', 'EWD998PCal.tla'), ('CoffeeCan1000Beans', EX + '/CoffeeCan', 'CoffeeCan1000Beans.cfg', 'CoffeeCan.tla')]
 os.makedirs(BIG, exist_ok=True)
 for d, f in (('commit', 'Commit.tla'), ('philosophers', 'Philosophers.tla')):
     open(os.path.join(BIG, f), 'w').write(open(os.path.join(TT, d, f)).read())
@@ -75,7 +78,7 @@ def run(part, model, variant, i, binary, env):
         out, err = fo.read(), fe.read()
     subprocess.run(['rm', '-rf', DIR, DIR + '.out', DIR + '.err'])
     num = lambda rx, s: (lambda m: int(m[-1]) if m else None)(re.findall(rx, s))
-    rec = {'key': key, 'part': part, 'model': model[0], 'variant': variant, 'run': i, 'wall': round(wall, 3), 'rc': status,
+    rec = {'key': key, 'load': os.getloadavg()[0], 'part': part, 'model': model[0], 'variant': variant, 'run': i, 'wall': round(wall, 3), 'rc': status,
            'distinct': num(r'(\d+) distinct states found', out), 'generated': num(r'(\d+) states generated', out)}
     rec.update(cpu=round(ru.ru_utime + ru.ru_stime, 3), rss=round(ru.ru_maxrss / 1024, 1))
     m = re.search(r'store: (.*)', err)
@@ -88,7 +91,7 @@ def run(part, model, variant, i, binary, env):
     return rec
 
 med = lambda xs: sorted(xs)[len(xs) // 2]
-models = [m for m in MODELS if not ONLY or ONLY == m[0]]
+models = [m for m in (LIVE if PART == 'live' else MODELS) if (not ONLY or ONLY == m[0]) and (PART in ('stores', 'chunk') or m[0] != BIGGEST)]
 store = lambda k, **kw: dict(EVERYSTATE_STORE=k, **kw)
 
 def rounds(part, variants, runs, models=models):
@@ -98,9 +101,11 @@ def rounds(part, variants, runs, models=models):
                 run(part, m, name, i, binary, env)
     return {(m[0], v[0]): [done['|'.join([part, m[0], v[0], str(i)])] for i in range(runs)] for m in models for v in variants}
 
-if PART == 'stores':
+if PART in ('stores', 'live'):
     V = [('mem', BIN, store('mem')), ('bin', BIN, store('bin')), ('json', BIN, store('json')), ('sqlite', BIN, store('sqlite'))]
-    r = rounds('stores', V, RUNS)
+    if PART == 'live':  # many chunks, so that reading out of order has to fetch them
+        V.append(('bin, 1 MB chunks', BIN, store('bin', EVERYSTATE_STORE_CHUNK_MB='1')))
+    r = rounds(PART, V, RUNS)
     print('| model | distinct | store | wall s | states/s | slowdown | peak RSS MB | RSS saved | disk MB | bytes/state | counts agree |\n|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|')
     for m in models:
         base = r[(m[0], 'mem')]
@@ -126,7 +131,7 @@ elif PART == 'chunk':
     big = [m for m in MODELS if m[0] == (ONLY or BIGGEST)]
     V = [('bin %g MB' % mb, BIN, store('bin', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (1, 4, 16, 32, 64)]
     V += [('bin 32 MB, no copying from the parent', BIN, store('bin', EVERYSTATE_STORE_DELTA='0'))]
-    V += [('sqlite, %g MB per transaction' % mb, BIN, store('sqlite', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (1, 4, 16)]
+    V += [('sqlite, %g MB per transaction' % mb, BIN, store('sqlite', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (1, 4)]
     r = rounds('chunk', V, RUNS, big)
     print('| %s | wall s | cpu s | peak RSS MB | chunks | chunks read back | s in file I/O | disk MB |\n|---|---:|---:|---:|---:|---:|---:|---:|' % big[0][0])
     for v in V:

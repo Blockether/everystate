@@ -440,7 +440,7 @@ struct Files {
     /// per chunk: first state, states, bytes of the file
     list: Vec<(usize, usize, u64)>,
     /// the chunk after the one the search is reading, being read by another thread
-    ahead: Option<(usize, std::thread::JoinHandle<Vec<u8>>)>,
+    ahead: Option<(usize, std::thread::JoinHandle<std::io::Result<Vec<u8>>>)>,
 }
 impl Files {
     fn path(&self, k: usize) -> PathBuf {
@@ -464,17 +464,18 @@ impl Backend for Files {
     }
     fn load(&mut self, i: usize, seq: bool) -> Chunk {
         let k = self.list.partition_point(|c| c.0 <= i) - 1;
-        let read = |p: PathBuf| std::fs::read(&p).unwrap_or_else(|e| panic!("store: {}: {}", p.display(), e));
+        // (the thread that reads ahead must not fail by itself: at exit the files go away under it)
         let bytes = match self.ahead.take() {
             Some((j, h)) if j == k => h.join().expect("store: read-ahead failed"),
             other => {
                 self.ahead = other;
-                read(self.path(k))
+                std::fs::read(self.path(k))
             }
         };
+        let bytes = bytes.unwrap_or_else(|e| panic!("store: {}: {}", self.path(k).display(), e));
         if seq && k + 1 < self.list.len() && self.ahead.as_ref().map_or(true, |a| a.0 != k + 1) {
             let p = self.path(k + 1);
-            self.ahead = Some((k + 1, std::thread::spawn(move || read(p))));
+            self.ahead = Some((k + 1, std::thread::spawn(move || std::fs::read(p))));
         }
         Chunk::parse(self.codec, self.list[k].0, bytes)
     }

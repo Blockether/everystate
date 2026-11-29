@@ -68,6 +68,8 @@ the evaluator; `eval::check_stack` turns exhaustion into TLC's stack overflow me
 | `src/community.rs` | The remaining CommunityModules operators (Json, CSV, IOUtils, graphs, ...), in Rust. Host access goes through `ev.host`. |
 | `src/checker.rs` | `Checker`: fingerprint set, initial states, the sequential search loop, invariants, constraints, symmetry, traces. |
 | `src/par.rs` | `-workers N`: state serialisation, worker threads, the level-by-level merge. |
+| `src/store.rs` | `StateStore`: what the search needs of the states it has found (append, read in queue order, read any, parent pointer, checkpoint), and `MemStore`, all states in memory. `Checker.states` is one. |
+| `src/diskstore.rs` | EXPERIMENT (branch `exp/state-store`, native only): stores on disk behind `StateStore` (binary chunks, JSON chunks, SQLite), for the measurements in `bench/store.md`. |
 | `src/liveness.rs` | Temporal formula normalisation, tableau, strongly connected components over state graph x tableau; `model_check`. |
 | `src/simulate.rs` | `-simulate`: random behaviours with a seeded generator. |
 | `src/conform.rs` | Trace conformance, with its own JSON reader. |
@@ -282,6 +284,8 @@ Read by the binary:
 | `EVERYSTATE_PAR_CHUNK` | States per unit of work handed to a worker (default: chosen per level). Test hook. |
 | `EVERYSTATE_PAR_DEBUG` | Print what the workers did, on standard error. |
 | `EVERYSTATE_SIM_REPLAY=1` | Simulation replays every trace it reports against the exhaustive successor function (self-check used by `scripts/gates/simulate-check.mjs`). |
+| `EVERYSTATE_STORE` | EXPERIMENT: `bin`, `json` or `sqlite` (the last needs a build with `--features sqlite`) keeps the states of the exhaustive search on disk instead of in memory; the search then runs with one worker. See `diskstore.rs`. |
+| `EVERYSTATE_STORE_DIR`, `_CHUNK_MB`, `_DELTA`, `_KEEP`, `_STATS`, `_SAVE` | EXPERIMENT: where the store goes (default `target/store`), megabytes per chunk or per SQLite transaction, `0` to encode every state in full, keep the files at exit, report sizes on standard error, and write a finished in-memory run in the given formats and read it back. |
 | `EVERYSTATE_DEBUG_ASSUMES` | Report every failing ASSUME instead of stopping at the first; `=2` also lists each one checked. |
 
 Read by the launcher and the scripts:
