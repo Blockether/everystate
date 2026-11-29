@@ -1040,12 +1040,12 @@ pub fn run_xml_exporter(argv: &[String], host: HostRef, library_paths: &[String]
             for v in &root.vars {
                 uid += 1;
                 refs += &format!("<OpDeclNodeRef><UID>{}</UID></OpDeclNodeRef>", uid);
-                entries += &format!("<entry><UID>{}</UID><OpDeclNode><uniquename>{}</uniquename><level>1</level><arity>0</arity><kind>3</kind></OpDeclNode></entry>", uid, esc(&v.name.to_string()));
+                entries += &format!("<entry><UID>{}</UID><OpDeclNode><level>1</level><uniquename>{}</uniquename><arity>0</arity><kind>3</kind></OpDeclNode></entry>", uid, esc(&v.name.to_string()));
             }
             for c in &root.consts {
                 uid += 1;
                 refs += &format!("<OpDeclNodeRef><UID>{}</UID></OpDeclNodeRef>", uid);
-                entries += &format!("<entry><UID>{}</UID><OpDeclNode><uniquename>{}</uniquename><level>0</level><arity>{}</arity><kind>2</kind></OpDeclNode></entry>", uid, esc(&c.name.to_string()), c.arity);
+                entries += &format!("<entry><UID>{}</UID><OpDeclNode><level>0</level><uniquename>{}</uniquename><arity>{}</arity><kind>2</kind></OpDeclNode></entry>", uid, esc(&c.name.to_string()), c.arity);
             }
             for (nm, sym) in &root.syms.items {
                 if let Sym::Def(d) = sym {
@@ -1055,10 +1055,10 @@ pub fn run_xml_exporter(argv: &[String], host: HostRef, library_paths: &[String]
                     uid += 1;
                     refs += &format!("<UserDefinedOpKindRef><UID>{}</UID></UserDefinedOpKindRef>", uid);
                     entries += &format!(
-                        "<entry><UID>{}</UID><UserDefinedOpKind><uniquename>{}</uniquename><level>{}</level><arity>{}</arity></UserDefinedOpKind></entry>",
+                        "<entry><UID>{}</UID><UserDefinedOpKind><level>{}</level><uniquename>{}</uniquename><arity>{}</arity></UserDefinedOpKind></entry>",
                         uid,
-                        esc(&nm.to_string()),
                         def_level(d),
+                        esc(&nm.to_string()),
                         d.params.len()
                     );
                 }
