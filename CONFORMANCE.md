@@ -51,4 +51,4 @@ from the Java implementation, and the community-module operators (21 of 21 runna
   names the violated properties.
 - TLC's warnings and the "Trace exploration spec path" line are not printed.
 - `RandomElement` and the `Randomization` module use a different generator.
-- Reproductions of behaviours fixed during the port are in `repro/`.
+- Reproductions of behaviours fixed during the port are in `test/regress/port/` and run as part of `npm test`.
