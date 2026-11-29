@@ -72,7 +72,7 @@ const T_DIFF: u8 = 20;
 const T_UNION: u8 = 21;
 
 #[inline]
-fn put_u(out: &mut Vec<u8>, mut x: u64) {
+pub(crate) fn put_u(out: &mut Vec<u8>, mut x: u64) {
     while x >= 0x80 {
         out.push((x as u8) | 0x80);
         x >>= 7;
@@ -84,7 +84,7 @@ fn put_i(out: &mut Vec<u8>, x: i64) {
     put_u(out, ((x << 1) ^ (x >> 63)) as u64);
 }
 #[inline]
-fn get_u(b: &[u8], pos: &mut usize) -> u64 {
+pub(crate) fn get_u(b: &[u8], pos: &mut usize) -> u64 {
     let mut x = 0u64;
     let mut shift = 0;
     loop {
@@ -262,7 +262,7 @@ fn ser_var(v: &Value, out: &mut Vec<u8>, tmp: &mut Vec<u8>) -> bool {
     }
 }
 /// Appends the variables of a state; false when one of them cannot be serialized.
-fn ser_state(s: &StateRef, nvars: usize, out: &mut Vec<u8>) -> bool {
+pub(crate) fn ser_state(s: &StateRef, nvars: usize, out: &mut Vec<u8>) -> bool {
     let mut tmp = Vec::new();
     s.with(|vals| vals[..nvars].iter().all(|v| ser_var(v, out, &mut tmp)))
 }
@@ -283,7 +283,7 @@ fn ser_successor(t: &StateRef, s: &StateRef, sb: &[u8], spans: &[(usize, usize)]
     t.with(|tv| ser_row(tv, s, sb, spans, out, tmp))
 }
 /// `ser_successor` for a successor given as a row of variables.
-fn ser_row(tv: &[Value], s: &StateRef, sb: &[u8], spans: &[(usize, usize)], out: &mut Vec<u8>, tmp: &mut Vec<u8>) -> bool {
+pub(crate) fn ser_row(tv: &[Value], s: &StateRef, sb: &[u8], spans: &[(usize, usize)], out: &mut Vec<u8>, tmp: &mut Vec<u8>) -> bool {
     {
         s.with(|sv| {
             for i in 0..spans.len() {
@@ -298,7 +298,7 @@ fn ser_row(tv: &[Value], s: &StateRef, sb: &[u8], spans: &[(usize, usize)], out:
     }
 }
 /// Where the variables are in the encoding of a state (each span includes the length prefix).
-fn var_spans(b: &[u8], nvars: usize, spans: &mut Vec<(usize, usize)>) {
+pub(crate) fn var_spans(b: &[u8], nvars: usize, spans: &mut Vec<(usize, usize)>) {
     spans.clear();
     let mut pos = 0;
     for _ in 0..nvars {
@@ -1021,8 +1021,8 @@ impl Par {
     /// Rebuilds the states from `from` on that exist in serialized form only.
     fn materialize(&mut self, ck: &mut Checker, from: usize) {
         for i in from..ck.states.len() {
-            if Rc::ptr_eq(&ck.states[i], &ck.empty) {
-                ck.states[i] = self.load(i, ck.model.vars.len());
+            if Rc::ptr_eq(&ck.states.get(i), &ck.empty) {
+                ck.mem().states[i] = self.load(i, ck.model.vars.len());
             }
         }
     }
@@ -1127,10 +1127,9 @@ impl Par {
                 ei += 1;
                 let nid = ck.states.len() as u32;
                 if ck.fps.put(e.fp, nid).is_none() {
-                    ck.states.push(ck.empty.clone());
-                    ck.parent.push(NO_PARENT);
+                    let empty = ck.empty.clone();
+                    ck.states.push(&empty, NO_PARENT, -1);
                     ck.level.push(1);
-                    ck.act.push(-1);
                     ck.inits.push(nid);
                     if record {
                         ck.succ.push(vec![]);
@@ -1187,7 +1186,7 @@ impl Par {
             _ => {
                 let mut f = Batch::new(a);
                 for i in a..b {
-                    if !ser_state(&ck.states[i], nvars, &mut f.bytes) {
+                    if !ser_state(&ck.mem().states[i], nvars, &mut f.bytes) {
                         self.give_up(ck, events, UNSENDABLE);
                         return false;
                     }
@@ -1242,10 +1241,9 @@ impl Par {
                             let nid = ck.states.len() as u32;
                             match ck.fps.put(e.fp, nid) {
                                 None => {
-                                    ck.states.push(ck.empty.clone());
-                                    ck.parent.push(sid as u32);
+                                    let empty = ck.empty.clone();
+                                    ck.states.push(&empty, sid as u32, e.act as i32);
                                     ck.level.push(lvl + 1);
-                                    ck.act.push(e.act as i32);
                                     if record {
                                         ck.succ.push(vec![]);
                                         ck.succ_act.push(vec![]);

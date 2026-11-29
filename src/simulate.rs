@@ -357,7 +357,7 @@ impl<'a, 'o> Sim<'a, 'o> {
         self.live.as_ref()?;
         let tr = self.compress(trace, None);
         let n = self.nvars;
-        self.ck.states.clear();
+        self.ck.mem().states.clear();
         self.ck.succ.clear();
         self.ck.succ_act.clear();
         self.ck.inits.clear();
@@ -376,11 +376,11 @@ impl<'a, 'o> Sim<'a, 'o> {
                 return Some(self.error(msg, None));
             }
             let bucket = index.entry(h.finish()).or_default();
-            let id = match bucket.iter().find(|&&i| same_state(&self.ck.states[i as usize], &t.state, n)) {
+            let id = match bucket.iter().find(|&&i| same_state(&self.ck.states.get(i as usize), &t.state, n)) {
                 Some(&i) => i,
                 None => {
                     let i = self.ck.states.len() as u32;
-                    self.ck.states.push(t.state.clone());
+                    self.ck.mem().states.push(t.state.clone());
                     self.ck.succ.push(vec![]);
                     self.ck.succ_act.push(vec![]);
                     bucket.push(i);

@@ -30,6 +30,7 @@ fn main() {
             let code = if java { everystate::cli::run_java_shim(&argv, host) } else { everystate::cli::run_cli(&argv, host, &[]) };
             use std::io::Write;
             let _ = std::io::stdout().flush();
+            everystate::diskstore::cleanup();
             // skip destructors: the state store is torn down by the OS
             std::process::exit(code);
         })

@@ -520,7 +520,7 @@ impl<'a, 'b> Liveness<'a, 'b> {
                     if hit != 0 {
                         return Ok(hit == 2);
                     }
-                    let v = self.eval_atom(*id, &c.states[s], None)?;
+                    let v = self.eval_atom(*id, &c.state_at(s), None)?;
                     self.state_cache.get_mut(id).unwrap()[s] = if v { 2 } else { 1 };
                     return Ok(v);
                 }
@@ -535,9 +535,9 @@ impl<'a, 'b> Liveness<'a, 'b> {
                 }
                 let next = match self.e_state.as_ref().and_then(|es| es[e].clone()) {
                     Some(t) => t,
-                    None => c.states[self.e_to[e] as usize].clone(),
+                    None => c.state_at(self.e_to[e] as usize),
                 };
-                let v = self.eval_atom(*id, &c.states[s], Some(&next))?;
+                let v = self.eval_atom(*id, &c.state_at(s), Some(&next))?;
                 self.edge_cache.get_mut(id).unwrap()[e] = if v { 2 } else { 1 };
                 Ok(v)
             }
@@ -1178,7 +1178,7 @@ impl<'a, 'b> Liveness<'a, 'b> {
             if s == last {
                 continue;
             }
-            steps.push(TraceStep { state: c.states[s as usize].clone(), action: if i == 0 { None } else { act_of(pre_edges[i - 1]) }, id: s });
+            steps.push(TraceStep { state: c.state_at(s as usize), action: if i == 0 { None } else { act_of(pre_edges[i - 1]) }, id: s });
             last = s;
         }
         let loop_start = steps.len() - 1;
@@ -1195,7 +1195,7 @@ impl<'a, 'b> Liveness<'a, 'b> {
                 have_loop_action = loop_action.is_some();
                 break;
             }
-            steps.push(TraceStep { state: c.states[s as usize].clone(), action: act_of(cyc_edges[i - 1]), id: s });
+            steps.push(TraceStep { state: c.state_at(s as usize), action: act_of(cyc_edges[i - 1]), id: s });
             last = s;
         }
         if !have_loop_action && steps.len() - 1 > loop_start && steps[steps.len() - 1].id == steps[loop_start].id {
@@ -1236,7 +1236,20 @@ fn describe(e: &Fail) -> String {
 pub fn model_check<'a>(model: &'a Model, opts: CheckOptions, events: &mut dyn Events) -> (CheckResult, Checker<'a>) {
     let need_live = !model.live_props.is_empty();
     let record = opts.record_graph || need_live;
-    let mut checker = Checker::new(model, CheckOptions { check_deadlock: opts.check_deadlock, record_graph: record, par: opts.par });
+    #[allow(unused_mut)]
+    let mut par = opts.par;
+    // experiment: the states go to the store EVERYSTATE_STORE names, and the search runs with one worker
+    #[cfg(not(target_arch = "wasm32"))]
+    let store = crate::diskstore::from_env(model.vars.len());
+    #[cfg(not(target_arch = "wasm32"))]
+    if store.is_some() {
+        par = None;
+    }
+    let mut checker = Checker::new(model, CheckOptions { check_deadlock: opts.check_deadlock, record_graph: record, par });
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(s) = store {
+        checker.states = s;
+    }
     if need_live && (model.view.is_some() || model.symmetry.is_some()) {
         checker.succ_state = Some(vec![]);
     }

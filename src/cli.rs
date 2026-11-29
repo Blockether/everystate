@@ -664,6 +664,16 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
         return if json { code } else { finish(code) };
     }
     let mut events = CliEvents { rep: &rep, json, first: true };
+    {
+        // experiment: identifies the specification and configuration in the manifest of a state store (FNV-1a)
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for t in std::iter::once(&*cfg_text.borrow()).chain(sources.borrow().iter().map(|s| &s.1)) {
+            for b in t.bytes().chain([0]) {
+                h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        crate::store::SPEC_HASH.store(h, std::sync::atomic::Ordering::Relaxed);
+    }
     let par = par_config(workers, &root_name, cfg_text.take(), sources.take());
     let (res, checker) = model_check(&model, CheckOptions { check_deadlock: deadlock && model.check_deadlock, record_graph: dump.is_some(), par }, &mut events);
     let first = events.first;
@@ -944,7 +954,7 @@ pub(crate) fn report(rep: &Reporter, model: &Model, res: &CheckResult, t0: f64) 
 }
 
 fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> Result<(), String> {
-    let states = &checker.states;
+    let states: Vec<StateRef> = (0..checker.states.len()).map(|i| checker.state_at(i)).collect();
     if !dump.dot {
         let mut out = String::new();
         for (i, s) in states.iter().enumerate() {
@@ -956,7 +966,7 @@ fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> 
     let labels = dump.opts.contains("actionlabels");
     let esc = |s: &str| -> String { s.replace('\\', "\\\\").replace('"', "\\\"").trim().replace('\n', "\\n") };
     let mut ids: Vec<String> = Vec::with_capacity(states.len());
-    for s in states {
+    for s in &states {
         ids.push((crate::tshash::fingerprint(checker, s).map_err(|_| "cannot fingerprint a state".to_string())?).to_string());
     }
     let mut lines: Vec<String> = vec!["strict digraph DiskGraph {".into(), "nodesep=0.35;".into(), "subgraph cluster_graph {".into(), "color=\"white\";".into()];

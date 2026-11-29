@@ -8,6 +8,8 @@ pub mod cli;
 pub mod community;
 pub mod compile;
 pub mod conform;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod diskstore;
 pub mod eval;
 pub mod host;
 pub mod intern;
@@ -23,6 +25,7 @@ pub mod pprint;
 pub mod simulate;
 pub mod stdlib;
 pub mod stepcache;
+pub mod store;
 pub mod tshash;
 pub mod value;
 #[cfg(target_arch = "wasm32")]

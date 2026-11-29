@@ -3,6 +3,7 @@ use crate::ast::{E, N};
 use crate::eval::*;
 use crate::intern::*;
 use crate::model::*;
+use crate::store::{MemStore, StateStore};
 use crate::value::*;
 use std::cmp::Ordering;
 use std::rc::Rc;
@@ -309,10 +310,9 @@ pub struct Checker<'a> {
     pub model: &'a Model,
     pub ev: &'static Evaluator,
     pub opts: CheckOptions,
-    pub states: Vec<StateRef>,
-    pub parent: Vec<u32>,
+    /// the states found, with their parent pointers (see store.rs)
+    pub states: Box<dyn StateStore>,
     pub level: Vec<u32>,
-    pub act: Vec<i32>,
     /// recorded graph: successor ids / actions per state (if record_graph)
     pub succ: Vec<Vec<u32>>,
     pub succ_act: Vec<Vec<u32>>,
@@ -398,10 +398,8 @@ impl<'a> Checker<'a> {
             model,
             ev,
             opts,
-            states: vec![],
-            parent: vec![],
+            states: Box::new(MemStore::default()),
             level: vec![],
-            act: vec![],
             succ: vec![],
             succ_act: vec![],
             succ_state: None,
@@ -446,14 +444,18 @@ impl<'a> Checker<'a> {
 
     /// State `i`. The states found by the parallel search are kept serialized and rebuilt on demand.
     pub fn state_at(&self, i: usize) -> StateRef {
-        let s = &self.states[i];
+        let s = self.states.get(i);
         #[cfg(not(target_arch = "wasm32"))]
-        if Rc::ptr_eq(s, &self.empty) {
+        if Rc::ptr_eq(&s, &self.empty) {
             if let Some(p) = &self.par {
                 return p.load(i, self.nvars);
             }
         }
-        s.clone()
+        s
+    }
+    /// The in-memory store (the parallel search and simulation run on nothing else).
+    pub(crate) fn mem(&mut self) -> &mut MemStore {
+        self.states.as_mem().expect("the states are not in memory")
     }
 
     pub(crate) fn sync_stats(&self) {
@@ -645,9 +647,9 @@ impl<'a> Checker<'a> {
         let mut out = vec![];
         let mut i = id as u32;
         loop {
-            let a = self.act[i as usize];
+            let (parent, a) = self.states.link(i as usize);
             out.push(TraceStep { state: self.state_at(i as usize), action: if a >= 0 { Some(a as usize) } else { None }, id: i as i64 });
-            i = self.parent[i as usize];
+            i = parent;
             if i == NO_PARENT {
                 break;
             }
@@ -879,10 +881,8 @@ impl<'a> Checker<'a> {
                     id = nid as i64;
                     unseen = self.fps.put(fp, nid as u32).is_none();
                     if unseen {
-                        self.states.push(s.clone());
-                        self.parent.push(NO_PARENT);
+                        self.states.push(&s, NO_PARENT, -1);
                         self.level.push(1);
-                        self.act.push(-1);
                         self.inits.push(nid as u32);
                         if self.opts.record_graph {
                             self.succ.push(vec![]);
@@ -1036,6 +1036,9 @@ impl<'a> Checker<'a> {
 
     pub fn run(&mut self, events: &mut dyn Events) -> CheckResult {
         let r = self.search(events);
+        self.states.checkpoint(self.head, r.status == "ok");
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::diskstore::save_load(self);
         #[cfg(not(target_arch = "wasm32"))]
         crate::par::finish(self);
         if let (Some(p), true) = (&self.plans, std::env::var_os("EVERYSTATE_EVAL_STATS").is_some()) {
@@ -1087,7 +1090,7 @@ impl<'a> Checker<'a> {
                 }
             }
             self.head += 1;
-            let s = self.states[sid].clone();
+            let s = self.states.next(sid);
             let lvl = self.level[sid];
             self.cur_level = lvl;
             self.sync_stats();
@@ -1162,10 +1165,8 @@ impl<'a> Checker<'a> {
                         match self.fps.put(fp, nid as u32) {
                             None => {
                                 id = nid as i64;
-                                self.states.push(t.clone());
-                                self.parent.push(sid as u32);
+                                self.states.push(&t, sid as u32, ai as i32);
                                 self.level.push(lvl + 1);
-                                self.act.push(ai as i32);
                                 if record {
                                     self.succ.push(vec![]);
                                     self.succ_act.push(vec![]);
