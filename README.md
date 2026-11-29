@@ -271,6 +271,8 @@ npm run build      # native binary and wasm/everystate.wasm
 npm test           # WASM API, pretty-printer and community-module tests
 ```
 
+How the code is organised, the rules that keep it sound and how to debug it: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Releases use [changesets](.changeset/README.md): add one with `npx changeset` in your pull request,
 then merge the "Version Packages" pull request that appears. That bumps `package.json` and
 `Cargo.toml`, and `.github/workflows/release.yml` builds the binaries and publishes to npm and
