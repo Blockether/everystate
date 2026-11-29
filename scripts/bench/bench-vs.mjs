@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// everystate against tla-ts (npm, run by Node) and Java TLC: same models, same machine, one process at a time.
+// everystate against tla-ts (npm, run by Node), Java TLC and, when its binary is there, tlc-rs: same models, same machine, one process at a time.
 //
 // usage: node scripts/bench/bench-vs.mjs [--runs 3] [--parts single,workers,corpus] [--out bench/vs.jsonl] [--only STR]
 //
@@ -29,10 +29,13 @@ const OUT = path.resolve(opt('--out', path.join(here, 'bench/vs.jsonl')));
 const TIMEOUT = Number(opt('--timeout', 600));
 // tla-ts takes library directories and Java properties only in its "java ... tlc2.TLC" form
 const CDOT = '-Dtlc2.tool.impl.Tool.cdot=true'; // action composition, which the Examples CI enables
+const TLC_RS = env('TLC_RS_BIN', refs.ref('tlc-rs/target/release/tlc-rs'));
 const ENGINES = {
   everystate: (w, c, s, x) => [path.join(here, 'target/release/everystate'), ...x, '-workers', String(w), '-config', c, s],
   'tla-ts': (w, c, s, x) => ['node', TLA_TS, '-cp', JAR, '-DTLA-Library=' + LIB, ...x, 'tlc2.TLC', '-workers', String(w), '-config', c, s],
   tlc: (w, c, s, x) => ['java', '-XX:+UseParallelGC', '-cp', JAR, '-DTLA-Library=' + LIB, ...x, 'tlc2.TLC', '-workers', String(w), '-config', c, s],
+  // tlc-rs (polvi/tlc-rs, built with cargo build --release -p tlc-cli): safety checking on one thread, no library path
+  ...(fs.existsSync(TLC_RS) ? { 'tlc-rs': (w, c, s) => w === 1 ? [TLC_RS, 'check', s, '-c', c, '--timeout', String(TIMEOUT)] : null } : {}),
 };
 const ex = (c, s) => [path.join(EX, 'specifications', path.dirname(c)), path.basename(c), path.basename(s)];
 const SINGLE = [
@@ -58,29 +61,34 @@ fs.mkdirSync(path.dirname(OUT), { recursive: true });
 function run(part, engine, w, dir, cfg, spec, i, extra = []) {
   const key = [part, engine, w, path.resolve(dir, cfg), i].join('|');
   if (done.has(key)) return done.get(key);
-  const p = spawnSync('python3', ['-c', PY, String(TIMEOUT), ...ENGINES[engine](w, cfg, spec, extra)], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, JAVA_TOOL_OPTIONS: '' } });
+  const cmd = ENGINES[engine](w, cfg, spec, extra);
+  if (!cmd) return { key, part, engine, workers: w, model: path.basename(cfg, '.cfg'), wall: 0, rss: 0, rc: -1, distinct: null, generated: null, kind: 'unsupported' };
+  const p = spawnSync('python3', ['-c', PY, String(TIMEOUT), ...cmd], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, JAVA_TOOL_OPTIONS: '' } });
   let r; try { r = JSON.parse(p.stdout); } catch { r = { wall: 0, rss: 0, rc: -1, out: p.stderr ?? '' }; }
   const num = re => { const m = [...r.out.matchAll(re)]; return m.length ? Number(m.at(-1)[1]) : null; };
   const rec = { key, part, engine, workers: w, model: path.basename(cfg, '.cfg'), wall: r.wall, rss: r.rss, rc: r.rc, distinct: num(/(\d+) distinct states found/g), generated: num(/(\d+) states generated/g),
-    kind: r.rc === null ? 'timeout' : ({ 0: 'success', 10: 'assumption failure', 11: 'deadlock failure', 12: 'safety failure', 13: 'liveness failure' }[r.rc] ?? 'error') };
+    kind: r.rc === null ? 'timeout' : engine === 'tlc-rs' ? ({ Ok: 'success', InvariantViolation: 'safety failure', Deadlock: 'deadlock failure', Timeout: 'timeout' }[/status: (\w+)/.exec(r.out)?.[1]] ?? 'error')
+      : ({ 0: 'success', 10: 'assumption failure', 11: 'deadlock failure', 12: 'safety failure', 13: 'liveness failure' }[r.rc] ?? 'error') };
   fs.appendFileSync(OUT, JSON.stringify(rec) + '\n'); done.set(key, rec);
   process.stderr.write(`${part} ${rec.model} ${engine} w${w} #${i}: ${rec.wall.toFixed(2)}s ${rec.rss.toFixed(0)}MB distinct=${rec.distinct} ${rec.kind}\n`);
   return rec;
 }
 const median = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
 const names = Object.keys(ENGINES);
+const others = names.filter(e => e !== 'everystate');
+const isBad = k => k === 'timeout' || k === 'error' || k === 'unsupported';
 function table(part, models, w) {
-  console.log(`| model | distinct | everystate s | tla-ts s | TLC s | faster than tla-ts | faster than TLC | RSS MB everystate / tla-ts / TLC | counts agree |\n|---|---:|---:|---:|---:|---:|---:|---:|---|`);
+  console.log(`| model | distinct | ${names.map(e => e + ' s').join(' | ')} | ${others.map(e => 'faster than ' + e).join(' | ')} | RSS MB ${names.join(' / ')} | counts agree |\n|---|---:|${names.map(() => '---:|').join('')}${others.map(() => '---:|').join('')}---:|---|`);
   for (const [dir, cfg, spec] of models) {
     if (ONLY && !cfg.includes(ONLY)) continue;
     const r = {};
     for (const e of names) {
-      const runs = []; for (let i = 0; i < RUNS; i++) { const x = run(part, e, w, dir, cfg, spec, i); runs.push(x); if (x.kind === 'timeout' || x.kind === 'error') break; }
-      r[e] = { t: median(runs.map(x => x.wall)), rss: Math.max(...runs.map(x => x.rss)), d: runs[0].distinct, bad: runs.find(x => x.kind === 'timeout' || x.kind === 'error')?.kind };
+      const runs = []; for (let i = 0; i < RUNS; i++) { const x = run(part, e, w, dir, cfg, spec, i); runs.push(x); if (isBad(x.kind)) break; }
+      r[e] = { t: median(runs.map(x => x.wall)), rss: Math.max(...runs.map(x => x.rss)), d: runs[0].distinct, bad: runs.find(x => isBad(x.kind))?.kind };
     }
     const f = x => x.bad ?? x.t.toFixed(2), q = x => x.bad || r.everystate.bad ? 'n/a' : (x.t / r.everystate.t).toFixed(1) + 'x';
     const same = names.every(e => r[e].bad || r[e].d === r.everystate.d);
-    console.log(`| ${cfg.replace('.cfg', '')} | ${r.everystate.d} | ${f(r.everystate)} | ${f(r['tla-ts'])} | ${f(r.tlc)} | ${q(r['tla-ts'])} | ${q(r.tlc)} | ${names.map(e => r[e].rss.toFixed(0)).join(' / ')} | ${same ? 'yes' : 'no: ' + names.map(e => r[e].d).join(' / ')} |`);
+    console.log(`| ${cfg.replace('.cfg', '')} | ${r.everystate.d} | ${names.map(e => f(r[e])).join(' | ')} | ${others.map(e => q(r[e])).join(' | ')} | ${names.map(e => r[e].bad ? '-' : r[e].rss.toFixed(0)).join(' / ')} | ${same ? 'yes' : 'no: ' + names.map(e => r[e].d).join(' / ')} |`);
   }
 }
 if (PARTS.includes('single')) { console.log(`\n### One worker (median of ${RUNS})\n`); table('single', SINGLE, 1); }
@@ -104,7 +112,7 @@ if (PARTS.includes('corpus')) {
     if (names.every(e => good(rs[e]))) for (const e of names) tot[e].common += rs[e].wall;
   }
   console.log(`\n### tlaplus/Examples, ${cases.length} models recorded at up to 5 s (one run each, 1 worker)\n`);
-  console.log('| engine | result and distinct count as recorded | total s, all models | total s, models all three get right |\n|---|---:|---:|---:|');
+  console.log('| engine | result and distinct count as recorded | total s, all models | total s, models every engine gets right |\n|---|---:|---:|---:|');
   for (const e of names) console.log(`| ${e} | ${tot[e].ok} of ${cases.length} | ${tot[e].t.toFixed(1)} | ${tot[e].common.toFixed(1)} |`);
   for (const e of names) if (tot[e].wrong.length) console.log(`\n${e} differs on: ${tot[e].wrong.join('; ')}`);
 }
