@@ -5,10 +5,11 @@
 //   A. the model's SPECIFICATION holds as a property (initial state, every step, the fairness conditions),
 //   B. the model's PROPERTIES do not all hold (TLC reports a violated temporal property).
 // usage: node scripts/gates/lasso-check.mjs SPEC.tla CFG [everystate flags ...]      (needs java, tla2tools.jar)
-// Prints one line: VALID, INVALID (with what failed), or NOLASSO (the run did not end in a liveness
-// violation; its status and counts are printed). Exit status 0, 1, 2.
-// Not handled: SYMMETRY and VIEW (the reported states stand for classes), a model given by INIT and NEXT
-// whose temporal properties need fairness from elsewhere, state values TLC cannot read back.
+// Prints one line: VALID, INVALID (with what failed), NOLASSO (the run did not end in a liveness
+// violation; its status and counts are printed) or UNSUPPORTED. Exit status 0, 1, 2, 2.
+// Not handled: SYMMETRY and VIEW (the reported states stand for classes), ALIAS (the reported states are
+// not the variables), and what makes a behaviour depend on the run it is part of (TLCGet("level"), random
+// choices, Java module overrides): there INVALID says nothing.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,8 +31,10 @@ const KEYS = ['CONSTANTS', 'CONSTANT', 'SPECIFICATION', 'INIT', 'NEXT', 'INVARIA
   'ACTION_CONSTRAINTS', 'ACTION_CONSTRAINT', 'SYMMETRY', 'VIEW', 'CHECK_DEADLOCK', 'POSTCONDITION', 'ALIAS', '_PERIODIC'];
 const cfg = fs.readFileSync(cfgFile, 'utf8').replace(/\(\*[\s\S]*?\*\)/g, '').replace(/\\\*.*$/gm, '');
 const sections = [];
-for (const m of cfg.matchAll(new RegExp(`(^|\\s)(${KEYS.join('|')})(?=\\s|$)`, 'g'))) sections.push({ key: m[2].replace(/S$/, '').replace('PROPERTIE', 'PROPERTY'), at: m.index + m[1].length, body: m.index + m[0].length });
+for (const m of cfg.matchAll(new RegExp(`(^|\\s)(${KEYS.join('|')})(?=\\s|$)`, 'g'))) sections.push({ key: m[2] === 'ALIAS' ? m[2] : m[2].replace(/S$/, '').replace('PROPERTIE', 'PROPERTY'), at: m.index + m[1].length, body: m.index + m[0].length });
 sections.forEach((s, i) => { s.text = cfg.slice(s.body, sections[i + 1]?.at ?? cfg.length); });
+const unsupported = ['SYMMETRY', 'VIEW', 'ALIAS'].filter(k => sections.some(s => s.key === k));
+if (unsupported.length) { console.log(`UNSUPPORTED the configuration has ${unsupported.join(', ')}; ${summary}`); process.exit(2); }
 const words = k => sections.filter(s => s.key === k).flatMap(s => s.text.split(/\s+/).filter(Boolean));
 const constants = sections.filter(s => s.key === 'CONSTANT').map(s => s.text.trim()).join('\n');
 const props = words('PROPERTY');

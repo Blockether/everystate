@@ -1297,12 +1297,16 @@ fn describe(e: &Fail) -> String {
 // when it finds a violation early. everystate replaces the clock by the size of the graph, which is
 // what the clock stands for:
 //
-// - the first check runs when 65536 states have been expanded (`LNCHECK_FIRST`: on the order of what
-//   TLC has expanded after its first 3 s; TLC measured 72,000 and 104,000 on test/liveness/LnShallow),
+// - the first check runs when 65536 states have been expanded (`LNCHECK_FIRST`). TLC's first check, 3 s
+//   after its start, saw between 700 and 320,000 expanded states on the models compared (104,000 on
+//   test/liveness/LnShallow); 65536 is within that range, and above the size of every model with a
+//   liveness violation in the recorded corpora, whose results therefore stay those of TLC's complete
+//   run,
 // - the next ones each time the number of expanded states has grown by the factor `LNCHECK_GROWTH`.
 //   That subsumes TLC's 10 % rule, and a geometric schedule is the deterministic form of its 20 %
-//   budget: the periodic checks together walk at most 1/(GROWTH-1) of the final graph (see BENCHMARK
-//   numbers in ARCHITECTURE.md).
+//   budget: the periodic checks before a given one walk at most 1/(GROWTH-1) of its graph, and a check
+//   repeats only the graph work of the one before, not the evaluation of predicates (`Kept`). Measured
+//   in ARCHITECTURE.md, "Liveness checking".
 //
 // A check runs between two expansions, at exactly that count, in the one-thread search and in the merge
 // of the parallel search alike, so the verdict, the counts, the counterexample and the output are a

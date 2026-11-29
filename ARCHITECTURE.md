@@ -231,8 +231,9 @@ TLC decides by the clock when a periodic check happens: 3 s after the search sta
 if the graph grew by more than 10 % and liveness checking has taken under 20 % of the run time
 (`ModelChecker.doPeriodicWork`, `LiveCheck.doLiveCheck`). So with the default TLC's output, its
 counterexample and, when it stops early, its state counts differ from run to run. everystate counts
-states instead: the first check runs when `LNCHECK_FIRST` = 65536 states have been expanded (roughly what
-TLC has after its 3 s), the following ones at every growth by `LNCHECK_GROWTH` = 4. The check runs between
+states instead: the first check runs when `LNCHECK_FIRST` = 65536 states have been expanded (TLC has
+between 700 and 320,000 after its 3 s, depending on the model), the following ones at every growth by
+`LNCHECK_GROWTH` = 4. The check runs between
 two expansions, at exactly that count, so the result is the same on every machine and with any number of
 workers, and a model with fewer than 65536 states behaves as with `-lncheck final`. The factor bounds the
 cost: a check keeps the graph arrays and every evaluated predicate for the next one (`Kept`), so what is
