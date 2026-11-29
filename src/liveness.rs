@@ -422,20 +422,28 @@ impl<'a, 'b> Liveness<'a, 'b> {
     }
 
     // ---- graph ----
-    fn build_graph(&mut self) {
+    /// The graph of the states `0..limit`: their recorded successors and a stuttering step each. With
+    /// `limit` below the number of states it is the partial graph of a periodic check: the states the
+    /// search has expanded. An edge to a state outside is kept in the arrays, so that edge numbers stay
+    /// the same from one check to the next and the graph is only ever extended (`graph_from` on), and
+    /// is skipped when the graph is walked (`check_group`), as TLC skips a node that is not "done"
+    /// (LiveWorker.checkSccs).
+    fn build_graph(&mut self, limit: usize) {
         let c = self.checker;
-        let s_count = c.states.len();
+        let s_count = limit;
+        let from = self.s.min(s_count);
         self.s = s_count;
-        let mut e_count = s_count;
-        for i in 0..s_count {
+        let mut e_count = s_count - from;
+        for i in from..s_count {
             e_count += c.succ[i].len();
         }
         let with_states = c.succ_state.is_some();
-        let mut e_state: Vec<Option<StateRef>> = vec![];
-        self.e_start = Vec::with_capacity(s_count + 1);
-        self.e_to = Vec::with_capacity(e_count);
-        self.e_act = Vec::with_capacity(e_count);
-        for i in 0..s_count {
+        let mut e_state: Vec<Option<StateRef>> = self.e_state.take().unwrap_or_default();
+        self.e_start.truncate(from);
+        self.e_start.reserve(s_count + 1 - from);
+        self.e_to.reserve(e_count);
+        self.e_act.reserve(e_count);
+        for i in from..s_count {
             self.e_start.push(self.e_to.len() as u32);
             let (su, sa) = (&c.succ[i], &c.succ_act[i]);
             let mut seen: Vec<u32> = Vec::with_capacity(su.len());
@@ -463,6 +471,14 @@ impl<'a, 'b> Liveness<'a, 'b> {
         self.e_start.push(self.e_to.len() as u32);
         if with_states {
             self.e_state = Some(e_state);
+        }
+        // what earlier checks evaluated stays valid: a state or an edge keeps its number
+        let e_count = self.e_to.len();
+        for v in self.state_cache.values_mut() {
+            v.resize(s_count, 0);
+        }
+        for v in self.edge_cache.values_mut() {
+            v.resize(e_count, 0);
         }
     }
 
@@ -632,23 +648,6 @@ impl<'a, 'b> Liveness<'a, 'b> {
         let n = groups.len();
         self.groups = Some(groups);
         Ok(n)
-    }
-
-    pub fn check(&mut self) -> R<Option<CheckResult>> {
-        if self.groups.is_none() {
-            self.prepare()?;
-        }
-        let groups = self.groups.take().unwrap();
-        if groups.is_empty() {
-            return Ok(None);
-        }
-        self.build_graph();
-        for g in &groups {
-            if let Some(r) = self.check_group(&g.tf, &g.pems)? {
-                return Ok(Some(r));
-            }
-        }
-        Ok(None)
     }
 
     // ---- tableau ----
@@ -846,6 +845,9 @@ impl<'a, 'b> Liveness<'a, 'b> {
         }
         let mut init_nodes: Vec<u32> = vec![];
         for &s in &c.inits {
+            if s as usize >= s_count {
+                continue;
+            }
             for &p in &tb.init {
                 if cons!(s as usize, p) {
                     init_nodes.push(get_node!(s as usize, p));
@@ -857,6 +859,9 @@ impl<'a, 'b> Liveness<'a, 'b> {
             let (s, p) = (n_state[n] as usize, n_part[n] as usize);
             for e in self.e_start[s]..self.e_start[s + 1] {
                 let t = self.e_to[e as usize] as usize;
+                if t >= s_count {
+                    continue; // partial graph: a state that has not been expanded yet
+                }
                 for &q in &tb.parts[p].succ {
                     if !cons!(t, q) {
                         continue;
@@ -1232,52 +1237,119 @@ fn describe(e: &Fail) -> String {
     }
 }
 
+// ---- Periodic liveness checking (TLC's -lncheck) ----
+//
+// What TLC does (tlc2/tool/ModelChecker.java doPeriodicWork, AbstractChecker.runTLC, liveness/LiveCheck.java
+// doLiveCheck / check / check0 / finalCheck, TLCGlobals.lnCheck):
+//
+// - The main thread waits 3 s after the workers start, then calls doPeriodicWork once every
+//   progressInterval (60 s). With `-lncheck default` (any value but final, seqfinal, off) that stops
+//   the workers and checks the temporal properties on the graph recorded so far, when (a) the graph has
+//   grown by more than 10 % since the last check (livenessThreshold) and (b) liveness checking has used
+//   less than 20 % of the run time so far (livenessRatio). Nodes of states that are not expanded yet
+//   are "undone" and skipped. A violation ends the run with the counterexample and exit status 13.
+// - It prints "Checking temporal properties for the current state space with N total distinct states"
+//   (N = the nodes of the graphs, i.e. expanded states times branches) and "Finished checking temporal
+//   properties in ...". The check at the end says "complete" instead and follows a progress line.
+// - `-lncheck final` / `seqfinal`: only the check at the end. `-lncheck off`: no check at all.
+//
+// Both of TLC's conditions for *when* are wall-clock time: a run shorter than 3 s never has a periodic
+// check, and which states the graph holds at a check depends on the speed of the machine. So TLC's
+// output and counterexample under the default are not reproducible, and neither are its state counts
+// when it finds a violation early. everystate replaces the clock by the size of the graph, which is
+// what the clock stands for:
+//
+// - the first check runs when 65536 states have been expanded (`LNCHECK_FIRST`: on the order of what
+//   TLC has expanded after its first 3 s; TLC measured 72,000 and 104,000 on test/liveness/LnShallow),
+// - the next ones each time the number of expanded states has grown by the factor `LNCHECK_GROWTH`.
+//   That subsumes TLC's 10 % rule, and a geometric schedule is the deterministic form of its 20 %
+//   budget: the periodic checks together walk at most 1/(GROWTH-1) of the final graph (see BENCHMARK
+//   numbers in ARCHITECTURE.md).
+//
+// A check runs between two expansions, at exactly that count, in the one-thread search and in the merge
+// of the parallel search alike, so the verdict, the counts, the counterexample and the output are a
+// function of the model alone: the same on every machine, every run and with any number of workers. A
+// model with fewer than 65536 states behaves as it did before (and as TLC does when it needs less than
+// 3 s). `EVERYSTATE_LNCHECK_FIRST` moves the first check (test hook).
+//
+// Soundness of a partial check: the graph is a subgraph of the complete one (expanded states, their
+// recorded steps, stuttering), predicates and ENABLED are evaluated on the states themselves, so a
+// lasso found in it is a behaviour of the specification that satisfies the fairness conditions and
+// violates the property. Nothing is concluded from a check that finds none.
+
+/// The factor by which the number of expanded states grows between two periodic checks.
+pub const LNCHECK_GROWTH: usize = 4;
+
+/// A periodic check is due: `ck.head` states have been expanded. Returns the result that ends the run
+/// (a violation, or an error in evaluating a temporal formula).
+pub(crate) fn periodic(ck: &mut Checker, events: &mut dyn Events) -> Option<CheckResult> {
+    let n = ck.head;
+    ck.live_next = n.saturating_mul(LNCHECK_GROWTH).max(n.saturating_add(1));
+    let mut live = match ck.live.take() {
+        Some(l) => l,
+        None => {
+            ck.live_next = usize::MAX;
+            return None;
+        }
+    };
+    events.liveness("current", live.branches, ck.depth, ck.generated, n as u64);
+    let found = live.check_upto(ck.model, ck, n);
+    let branches = live.branches;
+    ck.live = Some(live);
+    match found {
+        Ok(None) => {
+            events.liveness("end", branches, ck.depth, ck.generated, n as u64);
+            None
+        }
+        Ok(Some(r)) => Some(r),
+        Err(e) => Some(ck.error(ck.describe_err(&e, true), None)),
+    }
+}
+
 /// Run safety checking, then (if there are temporal properties) liveness checking, then POSTCONDITIONs.
 pub fn model_check<'a>(model: &'a Model, opts: CheckOptions, events: &mut dyn Events) -> (CheckResult, Checker<'a>) {
     let need_live = !model.live_props.is_empty();
     let record = opts.record_graph || need_live;
-    let mut checker = Checker::new(model, CheckOptions { check_deadlock: opts.check_deadlock, record_graph: record, par: opts.par });
+    let lncheck = opts.lncheck;
+    let mut checker = Checker::new(model, CheckOptions { check_deadlock: opts.check_deadlock, record_graph: record, lncheck, par: opts.par });
     if need_live && (model.view.is_some() || model.symmetry.is_some()) {
         checker.succ_state = Some(vec![]);
     }
     let mut branches = 0;
     // The temporal formulas are normalised before the search starts (errors in them are reported first),
     // on a checker that has no states yet.
-    let mut prepared: Option<(Vec<Atom>, HashMap<(usize, usize), usize>, Vec<Group>)> = None;
-    if need_live {
-        let mut live = Liveness::new(model, &checker);
-        match live.prepare() {
-            Err(e) => {
-                let mut r = checker.error(describe(&e), None);
-                r.print_summary = false;
-                return (r, checker);
-            }
-            Ok(n) => branches = n,
+    let mut prepared: Option<Box<PreparedLiveness>> = None;
+    match PreparedLiveness::new(model, &checker) {
+        Err(r) => return (r, checker),
+        Ok(None) => {}
+        Ok(Some(p)) => {
+            branches = p.branches;
+            prepared = Some(Box::new(p));
+            events.liveness("branches", branches, checker.depth, checker.generated, checker.states.len() as u64);
         }
-        if branches == 0 && live.tautology {
-            let mut r = checker.error("Temporal formula is a tautology (its negation is unsatisfiable).".into(), None);
-            r.code = Some(2253);
-            r.print_summary = false;
-            return (r, checker);
-        }
-        prepared = Some((live.atoms, live.atom_ids, live.groups.take().unwrap_or_default()));
-        events.liveness("branches", branches, checker.depth, checker.generated, checker.states.len() as u64);
+    }
+    if let (LnCheck::Periodic { first }, true) = (lncheck, branches > 0) {
+        checker.live = prepared.take();
+        checker.live_next = first.max(1);
     }
     let mut result = checker.run(events);
+    checker.live_next = usize::MAX;
+    if let Some(p) = checker.live.take() {
+        prepared = Some(p);
+    }
     if result.status == "ok" && branches > 0 {
-        events.liveness("start", branches, checker.depth, checker.generated, checker.states.len() as u64);
-        let (atoms, atom_ids, groups) = prepared.take().unwrap();
-        let mut live = Liveness::new(model, &checker);
-        live.atoms = atoms;
-        live.atom_ids = atom_ids;
-        live.groups = Some(groups);
-        match live.check() {
-            Ok(Some(r)) => result = r,
-            Ok(None) => {}
-            Err(e) => result = checker.error(checker.describe_err(&e, true), None),
-        }
-        if result.status == "ok" {
-            events.liveness("end", branches, checker.depth, checker.generated, checker.states.len() as u64);
+        if lncheck == LnCheck::Off {
+            events.liveness("off", branches, checker.depth, checker.generated, checker.states.len() as u64);
+        } else {
+            events.liveness("start", branches, checker.depth, checker.generated, checker.states.len() as u64);
+            match prepared.take().unwrap().check_upto(model, &checker, checker.states.len()) {
+                Ok(Some(r)) => result = r,
+                Ok(None) => {}
+                Err(e) => result = checker.error(checker.describe_err(&e, true), None),
+            }
+            if result.status == "ok" {
+                events.liveness("end", branches, checker.depth, checker.generated, checker.states.len() as u64);
+            }
         }
     }
     if result.status == "ok" {
@@ -1332,6 +1404,19 @@ pub struct PreparedLiveness {
     atom_ids: HashMap<(usize, usize), usize>,
     groups: Vec<Group>,
     pub branches: usize,
+    /// what `check_upto` keeps from one check of a growing graph to the next: the graph and the values
+    /// of the predicates on its states and edges
+    kept: Kept,
+}
+#[derive(Default)]
+struct Kept {
+    s: usize,
+    e_start: Vec<u32>,
+    e_to: Vec<u32>,
+    e_act: Vec<i32>,
+    e_state: Option<Vec<Option<StateRef>>>,
+    state_cache: HashMap<usize, Vec<u8>>,
+    edge_cache: HashMap<usize, Vec<u8>>,
 }
 
 impl PreparedLiveness {
@@ -1355,18 +1440,37 @@ impl PreparedLiveness {
             r.print_summary = false;
             return Err(r);
         }
-        Ok(Some(PreparedLiveness { atoms: live.atoms, atom_ids: live.atom_ids, groups: live.groups.take().unwrap_or_default(), branches }))
+        Ok(Some(PreparedLiveness { atoms: live.atoms, atom_ids: live.atom_ids, groups: live.groups.take().unwrap_or_default(), branches, kept: Kept::default() }))
     }
 
-    /// Checks the graph recorded in `checker` (states, successors, initial states).
+    /// Checks the graph recorded in `checker` (states, successors, initial states). Nothing is carried
+    /// over from an earlier call: simulation calls this with a new graph every time.
     pub fn check<'a>(&mut self, model: &'a Model, checker: &Checker<'a>) -> R<Option<CheckResult>> {
+        self.kept = Kept::default();
+        let r = self.check_upto(model, checker, checker.states.len());
+        self.kept = Kept::default();
+        r
+    }
+
+    /// Checks the graph of the first `limit` states of `checker`, which must be the graph of the last
+    /// call with more states added (the search expands states in the order of their numbers, and an
+    /// expanded state's successors do not change).
+    pub fn check_upto<'a>(&mut self, model: &'a Model, checker: &Checker<'a>, limit: usize) -> R<Option<CheckResult>> {
         if self.groups.is_empty() {
             return Ok(None);
         }
         let mut live = Liveness::new(model, checker);
         live.atoms = std::mem::take(&mut self.atoms);
         live.atom_ids = std::mem::take(&mut self.atom_ids);
-        live.build_graph();
+        let k = std::mem::take(&mut self.kept);
+        live.s = k.s;
+        live.e_start = k.e_start;
+        live.e_to = k.e_to;
+        live.e_act = k.e_act;
+        live.e_state = k.e_state;
+        live.state_cache = k.state_cache;
+        live.edge_cache = k.edge_cache;
+        live.build_graph(limit);
         let mut found = Ok(None);
         for g in &self.groups {
             match live.check_group(&g.tf, &g.pems) {
@@ -1379,6 +1483,7 @@ impl PreparedLiveness {
         }
         self.atoms = live.atoms;
         self.atom_ids = live.atom_ids;
+        self.kept = Kept { s: live.s, e_start: live.e_start, e_to: live.e_to, e_act: live.e_act, e_state: live.e_state, state_cache: live.state_cache, edge_cache: live.edge_cache };
         found
     }
 }

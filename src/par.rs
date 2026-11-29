@@ -633,7 +633,7 @@ fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, r
             return;
         }
     };
-    let ck = Checker::new(&model, crate::checker::CheckOptions { check_deadlock: flags.check_deadlock, record_graph: false, par: None });
+    let ck = Checker::new(&model, crate::checker::CheckOptions { check_deadlock: flags.check_deadlock, record_graph: false, lncheck: crate::checker::LnCheck::Final, par: None });
     if let Some(what) = take_impure() {
         let _ = tx.send(FromWorker::Ready(Err(format!("loading the specification uses {}", what))));
         return;
@@ -1026,6 +1026,14 @@ impl Par {
             }
         }
     }
+    /// Rebuilds the states before `upto` that exist in serialized form only.
+    fn materialize_upto(&mut self, ck: &mut Checker, upto: usize) {
+        for i in 0..upto {
+            if Rc::ptr_eq(&ck.states[i], &ck.empty) {
+                ck.states[i] = self.load(i, ck.model.vars.len());
+            }
+        }
+    }
     /// From here on the search is sequential.
     fn give_up(&mut self, ck: &mut Checker, events: &mut dyn Events, why: &str) {
         self.off = true;
@@ -1229,6 +1237,30 @@ impl Par {
             let (mut ei, mut boff) = (0, 0);
             for k in 0..upto {
                 let sid = a + c.start + k;
+                if sid == ck.live_next {
+                    // A periodic liveness check is due before state `sid`, as in `Checker::search`. The
+                    // checker is brought to what the one-thread search has at this point: the states
+                    // the check reads are those expanded so far, all of them from earlier merges.
+                    ck.head = sid;
+                    ck.cur_level = if sid > a { lvl } else { ck.cur_level };
+                    if found.len() > 0 {
+                        ck.depth = ck.depth.max(lvl + 1);
+                    }
+                    self.materialize_upto(ck, sid);
+                    ck.sync_stats();
+                    if let Some(r) = crate::liveness::periodic(ck, events) {
+                        // the search ends here; the rest of the level is dropped
+                        ck.live_hit = Some(r);
+                        if found.len() > 0 {
+                            self.store.push(Arc::new(found));
+                        }
+                        self.off = true;
+                        self.engine = None;
+                        self.next = None;
+                        self.stats.2 = Some("liveness violation in a periodic check".into());
+                        return true;
+                    }
+                }
                 let (generated, entries) = c.src[k];
                 ck.generated += generated;
                 let mut fresh = 0u32;

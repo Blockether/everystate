@@ -1142,7 +1142,7 @@ pub fn check_trace(model: &Model, trace: &str, opts: &ConformOptions) -> Report 
         r.ignored = ignored;
         return r;
     }
-    let ck = Checker::new(model, CheckOptions { check_deadlock: false, record_graph: false, par: None });
+    let ck = Checker::new(model, CheckOptions { check_deadlock: false, record_graph: false, lncheck: crate::checker::LnCheck::Final, par: None });
     let mut eng = Engine { model, ck, opts: opts.clone(), obs, nodes: vec![], cut: 0, cut_name: None };
     let total = eng.obs.len();
     let mut rep = match run(&mut eng) {

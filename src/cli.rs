@@ -165,7 +165,7 @@ pub(crate) fn exit_code(status: &str) -> i32 {
 fn arity1(a: &str) -> bool {
     matches!(
         a,
-        "-workers" | "-fp" | "-lncheck" | "-metadir" | "-seed" | "-depth" | "-fpmem" | "-coverage" | "-checkpoint" | "-maxSetSize" | "-fpbits" | "-userFile" | "-recover" | "-aril"
+        "-workers" | "-fp" | "-metadir" | "-seed" | "-depth" | "-fpmem" | "-coverage" | "-checkpoint" | "-maxSetSize" | "-fpbits" | "-userFile" | "-recover" | "-aril"
             | "-dfid" | "-suppressMessages" | "-messagesAsErrors" | "-inv" | "-invlevel" | "-postCondition" | "-teSpecOutDir"
     )
 }
@@ -319,31 +319,37 @@ impl Events for CliEvents<'_> {
         let rep = self.rep;
         match phase {
             "branches" => rep.msg(2212, 0, &format!("Implied-temporal checking--satisfiability problem has {} branches.", branches)),
-            "start" => {
-                if !rep.tool {
+            // "start": the check of the complete graph at the end; "current": a periodic check of the
+            // graph of the `distinct` states expanded so far (TLC prints no progress line before that
+            // one); "off": -lncheck off, the end of the search without a check
+            "start" | "current" | "off" => {
+                if !rep.tool && phase != "current" {
                     rep.msg(
                         2200,
                         0,
                         &format!("Progress({}) at {}: {} states generated, {} distinct states found, 0 states left on queue.", depth, rep.now(), commas(generated as f64), commas(distinct as f64)),
                     );
                 }
-                rep.msg(
-                    2192,
-                    0,
-                    &format!(
-                        "Checking {}temporal properties for the complete state space with {} total distinct states at ({})",
-                        if branches > 1 { format!("{} branches of ", branches) } else { String::new() },
-                        distinct as usize * branches,
-                        rep.now()
-                    ),
-                );
+                if phase != "off" {
+                    rep.msg(
+                        2192,
+                        0,
+                        &format!(
+                            "Checking {}temporal properties for the {} state space with {} total distinct states at ({})",
+                            if branches > 1 { format!("{} branches of ", branches) } else { String::new() },
+                            if phase == "start" { "complete" } else { "current" },
+                            distinct as usize * branches,
+                            rep.now()
+                        ),
+                    );
+                }
             }
             _ => rep.msg(2267, 0, &format!("Finished checking temporal properties in 00s at {}", rep.now())),
         }
     }
 }
 
-const USAGE: &str = concat!("everystate ", env!("CARGO_PKG_VERSION"), " - a TLA+ model checker (TLC-compatible command line)\n\nUsage: everystate [options] SPEC[.tla]\n\n  -config FILE        configuration file (default: SPEC.cfg)\n  -deadlock           do not check for deadlock\n  -simulate [num=N][,file=PREFIX]   random simulation: generate N behaviors instead of all states\n                      (without num=N it runs until an error is found; with -json the default is 1000)\n  -depth N            simulation: maximal length of a behavior (default 100)\n  -seed N, -aril N    simulation: seed of the random choices (the same seed repeats the run)\n  -tool               machine-readable output (TLC's -tool message framing)\n  -dump [dot[,actionlabels]] FILE   write the reachable state graph\n  -json               print a single JSON result object instead of TLC-style output\n  -workers N|auto     search with N threads (auto: one per core); the result is the same as with 1\n  -fp N, -lncheck S, -metadir DIR, ...   accepted for compatibility\n\n       everystate conform [options] -trace TRACE SPEC[.tla]\n\n  checks that a recorded run of the real system (JSON Lines) is a behaviour of the spec;\n  exit status 0 conforms, 20 does not conform (see: everystate conform -help)\n\nExit status: 0 success, 10 assumption, 11 deadlock, 12 safety, 13 liveness, 150 parse error, 151 config error.\n");
+const USAGE: &str = concat!("everystate ", env!("CARGO_PKG_VERSION"), " - a TLA+ model checker (TLC-compatible command line)\n\nUsage: everystate [options] SPEC[.tla]\n\n  -config FILE        configuration file (default: SPEC.cfg)\n  -deadlock           do not check for deadlock\n  -simulate [num=N][,file=PREFIX]   random simulation: generate N behaviors instead of all states\n                      (without num=N it runs until an error is found; with -json the default is 1000)\n  -depth N            simulation: maximal length of a behavior (default 100)\n  -seed N, -aril N    simulation: seed of the random choices (the same seed repeats the run)\n  -tool               machine-readable output (TLC's -tool message framing)\n  -dump [dot[,actionlabels]] FILE   write the reachable state graph\n  -json               print a single JSON result object instead of TLC-style output\n  -workers N|auto     search with N threads (auto: one per core); the result is the same as with 1\n  -lncheck default|final|off   when temporal properties are checked: during the search and at the\n                      end (default), at the end only (final), never (off)\n  -fp N, -metadir DIR, ...   accepted for compatibility\n\n       everystate conform [options] -trace TRACE SPEC[.tla]\n\n  checks that a recorded run of the real system (JSON Lines) is a behaviour of the spec;\n  exit status 0 conforms, 20 does not conform (see: everystate conform -help)\n\nExit status: 0 success, 10 assumption, 11 deadlock, 12 safety, 13 liveness, 150 parse error, 151 config error.\n");
 
 /// The number of cores, which is what `-workers auto` means.
 fn cores() -> usize {
@@ -411,6 +417,11 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
     let (mut deadlock, mut tool, mut json) = (true, false, false);
     let mut dump: Option<Dump> = None;
     let mut workers: usize = 1;
+    // EVERYSTATE_LNCHECK_FIRST: the number of expanded states at the first periodic liveness check (test hook)
+    let mut lncheck = match std::env::var("EVERYSTATE_LNCHECK_FIRST").ok().and_then(|v| v.parse::<usize>().ok()) {
+        Some(first) => LnCheck::Periodic { first },
+        None => LnCheck::default(),
+    };
     let mut sim = crate::simulate::SimArgs::default();
     let mut ignored: Vec<&str> = vec![];
     let mut i = 0;
@@ -441,6 +452,21 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
             "-config" => {
                 i += 1;
                 config = argv.get(i).cloned();
+            }
+            "-lncheck" => {
+                // TLC (TLC.java, TLCGlobals.doLiveness): the value is lower-cased; final and seqfinal check
+                // the temporal properties at the end only, off not at all, and every other word is the
+                // default without a complaint.
+                i += 1;
+                match argv.get(i).map(|s| s.to_lowercase()).as_deref() {
+                    Some("final") | Some("seqfinal") => lncheck = LnCheck::Final,
+                    Some("off") => lncheck = LnCheck::Off,
+                    Some(_) => {}
+                    None => {
+                        host.print("Error: Error: expect a strategy such as final for -lncheck option.\n");
+                        return 1;
+                    }
+                }
             }
             "-deadlock" => deadlock = false,
             "-cdot" | "-Dtlc2.tool.impl.Tool.cdot=true" => crate::eval::CDOT.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -665,7 +691,7 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
     }
     let mut events = CliEvents { rep: &rep, json, first: true };
     let par = par_config(workers, &root_name, cfg_text.take(), sources.take());
-    let (res, checker) = model_check(&model, CheckOptions { check_deadlock: deadlock && model.check_deadlock, record_graph: dump.is_some(), par }, &mut events);
+    let (res, checker) = model_check(&model, CheckOptions { check_deadlock: deadlock && model.check_deadlock, record_graph: dump.is_some(), lncheck, par }, &mut events);
     let first = events.first;
     if let Some(d) = &dump {
         if let Err(e) = write_dump(&model, &checker, d, &host) {
