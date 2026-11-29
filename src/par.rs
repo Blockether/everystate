@@ -989,6 +989,14 @@ pub fn level(ck: &mut Checker, events: &mut dyn Events) -> bool {
     r
 }
 
+/// Rebuilds the states before `upto` that exist in serialized form only (for a periodic liveness check).
+pub fn materialize_upto(ck: &mut Checker, upto: usize) {
+    if let Some(mut par) = ck.par.take() {
+        par.materialize_upto(ck, upto);
+        ck.par = Some(par);
+    }
+}
+
 /// Called when the search is over: the workers leave, and the states are rebuilt when the caller will
 /// read them all (`-dump`, liveness).
 pub fn finish(ck: &mut Checker) {

@@ -656,7 +656,14 @@ EAAction[])` indexing shared `checkState` / `checkAction` arrays. Message 2212
    leading back to it (non-tool template `"Back to state %1%: %2%\n"`, O/MP.java:728-746).
 
 Liveness is run by `liveCheck.finalCheck` at the end (T/ModelChecker.java:268-282) and periodically
-from `doPeriodicWork`; each run prints 2192
+from `doPeriodicWork` (T/ModelChecker.java:708-752): the main thread waits 3 s (T/AbstractChecker.java
+runTLC), then calls it every `progressInterval` (60 s). With `-lncheck` other than `final`, `seqfinal`
+or `off` (`TLCGlobals.doLiveness`; an unknown word is the default, `off` also skips the final check,
+L/LiveCheck.java:238) it stops the workers and checks the partial graph when a graph has grown by more
+than `livenessThreshold` = 10 % since the last check (`LiveCheck.doLiveCheck`, `check`, :176-226) and
+`runtimeRatio`, the share of the run time spent in liveness checking, is below `livenessRatio` = 0.2
+(`updateRuntimeRatio`). Nodes of unexpanded states are "undone" and skipped (L/LiveWorker.java
+checkSccs). No progress line precedes a periodic check. Each run prints 2192
 `Checking %3%temporal properties for the %1% state space with %2% total distinct states at (...)`
 (`%1%` = `complete`/`current`, `%3%` = `""` or `"<n> branches of "`) and 2267
 `Finished checking temporal properties in %1% at ...` (L/LiveCheck.java:261-262, 310, 340).

@@ -34,7 +34,8 @@ cli.rs, main.rs: the command; wasm.rs, wasm/: the WebAssembly build; bin/everyst
 
 `liveness::model_check` is the entry point for a normal run: it builds a `Checker`, normalises the
 temporal formulas first (so errors in them are reported before the search), runs the search, checks
-liveness on the recorded graph if there are temporal properties, then the POSTCONDITIONs.
+liveness on the recorded graph if there are temporal properties (during the search too, see "Liveness
+checking"), then the POSTCONDITIONs.
 
 The core never touches files, the clock or processes directly. It asks a `Host` (`host.rs`), so the same
 code runs natively (`NativeHost`) and as WebAssembly.
@@ -68,7 +69,7 @@ the evaluator; `eval::check_stack` turns exhaustion into TLC's stack overflow me
 | `src/community.rs` | The remaining CommunityModules operators (Json, CSV, IOUtils, graphs, ...), in Rust. Host access goes through `ev.host`. |
 | `src/checker.rs` | `Checker`: fingerprint set, initial states, the sequential search loop, invariants, constraints, symmetry, traces. |
 | `src/par.rs` | `-workers N`: state serialisation, worker threads, the level-by-level merge. |
-| `src/liveness.rs` | Temporal formula normalisation, tableau, strongly connected components over state graph x tableau; `model_check`. |
+| `src/liveness.rs` | Temporal formula normalisation, tableau, strongly connected components over state graph x tableau; `model_check`; periodic checks on the partial graph (`-lncheck`). |
 | `src/simulate.rs` | `-simulate`: random behaviours with a seeded generator. |
 | `src/conform.rs` | Trace conformance, with its own JSON reader. |
 | `src/pprint.rs` | Port of TLC's value pretty-printer (line breaking at 80 columns). |
@@ -207,6 +208,46 @@ sequential loop re-expands it.
 
 Simulation and conformance use `Checker::successors` or `Evaluator::enumerate` directly.
 
+## Liveness checking
+
+With temporal properties the search records the state graph (`Checker::succ`, `succ_act`; with VIEW or
+SYMMETRY also the real successor states). `liveness.rs` turns the negation of "fairness implies the
+properties" into a disjunction of branches, each a tableau formula plus possible-error models of `[]<>`
+and `<>[]` conditions, as TLC does. A check (`check_group`) builds the product of the state graph and the
+tableau, finds its strongly connected components (edges that break a `<>[]` condition are left out) and
+looks for one that fulfils every promise and every `[]<>` condition; the counterexample is a shortest
+path into the component and a cycle through the witnesses. Predicates, actions and `ENABLED` are
+evaluated on the states themselves and remembered per state and per edge.
+
+When the check runs is TLC's `-lncheck` (`CheckOptions::lncheck`):
+
+- `final`: once, on the complete graph.
+- default: also during the search, on the graph of the states expanded so far (`liveness::periodic`). A
+  state that is not expanded yet is not a node, as in TLC, so the partial graph is a subgraph of the
+  complete one and a lasso found in it is a counterexample. The run stops there with exit status 13.
+- `off`: never (TLC reports success).
+
+TLC decides by the clock when a periodic check happens: 3 s after the search starts, then once a minute,
+if the graph grew by more than 10 % and liveness checking has taken under 20 % of the run time
+(`ModelChecker.doPeriodicWork`, `LiveCheck.doLiveCheck`). So with the default TLC's output, its
+counterexample and, when it stops early, its state counts differ from run to run. everystate counts
+states instead: the first check runs when `LNCHECK_FIRST` = 65536 states have been expanded (roughly what
+TLC has after its 3 s), the following ones at every growth by `LNCHECK_GROWTH` = 4. The check runs between
+two expansions, at exactly that count, so the result is the same on every machine and with any number of
+workers, and a model with fewer than 65536 states behaves as with `-lncheck final`. The factor bounds the
+cost: a check keeps the graph arrays and every evaluated predicate for the next one (`Kept`), so what is
+repeated is the product graph and the component search, and the periodic checks together walk at most a
+third of what the final check walks, or four thirds when the search ends right after one. On
+`test/liveness/LnShallow` with 2,000,000 states and a property that holds this is 0.9 s of a 10 s run.
+
+`Checker::search` asks `sid == live_next` before it expands state `sid`; `Par::level` asks the same in
+the merge, after bringing the checker to the state the one-thread search has at that point (`head`,
+depth, the states below `sid` rebuilt from their serialised form). The two must stay in step.
+`EVERYSTATE_LNCHECK_FIRST` moves the first check, which is how the tests exercise it on small models.
+`scripts/gates/lasso-check.mjs SPEC.tla CFG [flags]` has Java TLC confirm a reported counterexample: it
+writes the lasso out as a specification and checks that it satisfies the model's specification and
+violates its properties.
+
 ### What must change together
 
 - **Semantics of an expression or an action** (`eval.rs`): check whether `compile.rs` compiles that
@@ -220,6 +261,8 @@ Simulation and conformance use `Checker::successors` or `Evaluator::enumerate` d
 - **The loop body of `Checker::search`** (constraints, fingerprint, invariants, action properties, the
   order of `TLCGet("level")` updates) and `par::expand` / `par::expand_init`: they are two copies of the
   same steps and must stay in step.
+- **Where a periodic liveness check may run**: `Checker::search` and the merge loop of `Par::level` test
+  `sid == live_next` at the same point, before state `sid` is expanded.
 - **The fingerprint** (`value_word`, `Hasher`, `var_term`, `fp_finish`): `fingerprint`, `row_fingerprint`
   and `parent_terms` must agree; `par.rs` uses the same functions.
 - **The value representation**: `par.rs` serialises every variant (`T_*` tags); `stepcache::vsize` sizes
@@ -281,6 +324,7 @@ Read by the binary:
 | `EVERYSTATE_PAR_MIN` | Smallest level searched in parallel (default 64); setting it also starts the workers at once. Test hook. |
 | `EVERYSTATE_PAR_CHUNK` | States per unit of work handed to a worker (default: chosen per level). Test hook. |
 | `EVERYSTATE_PAR_DEBUG` | Print what the workers did, on standard error. |
+| `EVERYSTATE_LNCHECK_FIRST` | Number of expanded states at the first periodic liveness check (default 65536). Test hook. |
 | `EVERYSTATE_SIM_REPLAY=1` | Simulation replays every trace it reports against the exhaustive successor function (self-check used by `scripts/gates/simulate-check.mjs`). |
 | `EVERYSTATE_DEBUG_ASSUMES` | Report every failing ASSUME instead of stopping at the first; `=2` also lists each one checked. |
 
@@ -297,7 +341,7 @@ Read by the launcher and the scripts:
 ## Tests and gates
 
 `npm test` needs only the built binary and `wasm/everystate.wasm`: unit tests of the CLI, pretty-printer,
-PlusCal translator, simulation, conformance, liveness and the WebAssembly API (`test/*.test.ts`), the
+PlusCal translator, simulation, conformance, liveness (`liveness.test.ts`, `lncheck.test.ts`) and the WebAssembly API (`test/*.test.ts`), the
 regression suite (`test/regress.test.ts`), the community-module fixtures (`test/community.mjs`) and the
 worker tests (`test/workers.mjs`).
 

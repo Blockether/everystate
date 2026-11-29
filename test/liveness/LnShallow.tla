@@ -14,5 +14,5 @@ Next == Flip \/ \E i \in 1..K : Inc(i)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 Stable == <>[](x = 1)
 Flips == []<>(x = 1)
-Done == <>(\A i \in 1..K : c[i] = M)
+Toggle == (x = 0) ~> (x = 1)
 ====

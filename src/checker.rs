@@ -1113,6 +1113,9 @@ impl<'a> Checker<'a> {
                 // a periodic liveness check is due before state `sid` is expanded (par.rs: the same
                 // test in the merge, so that the check sees the same graph with any number of workers)
                 self.sync_stats();
+                // the check reads the expanded states, which the parallel search may hold as bytes only
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::par::materialize_upto(self, sid);
                 if let Some(r) = crate::liveness::periodic(self, events) {
                     return r;
                 }
