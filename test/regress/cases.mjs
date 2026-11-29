@@ -1,5 +1,9 @@
 // Small specifications from bug reports, each with the result Java TLC gives (exit status, states generated,
 // distinct states). test/regress.test.ts runs them with every evaluator setting.
+//
+// A case gives its root module either inline (`tla`) or as a file under test/regress (`file`), and its
+// configuration either inline (`cfg`) or as the file next to the module (`<module>.cfg`, when `cfg` is absent).
+// `also` lists further module files the root module extends or instantiates.
 const m = (name, ext, body) => `---- MODULE ${name} ----\nEXTENDS ${ext}\n${body}\n====\n`;
 const INV = 'INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n';
 // issue 10: a definition whose value is a lazy filtered set, first read inside Print, kept its first value
@@ -22,4 +26,14 @@ export const cases = [
   { name: 'next-filter-of-new-state', cfg: INV, tla: m('T', 'Naturals, FiniteSets', `VARIABLES n, y\nInit == n = 0 /\\ y = {}\nNext == \\E d \\in 1..2 : /\\ n < 4 /\\ n' = n + d\n        /\\ y' = {p \\in (1..6) \\X (0..1) : p[1] <= n'}\nInv == Cardinality(y) = 2 * n`) },
   { name: 'filter-in-let-used-twice', cfg: INV, tla: m('T', 'Naturals, FiniteSets', `VARIABLES n, y\nInit == n = 0 /\\ y = {}\nNext == LET S == {p \\in (0..3) \\X (0..1) : p[1] < n'} IN /\\ n < 3 /\\ n' = n + 1 /\\ y' = S \\cup y\nLive == {p \\in (0..3) \\X (0..1) : p[1] < n}\nInv == y = Live /\\ Cardinality(Live) = 2 * n`) },
   { name: 'issue15-exists-over-filtered-function-set', cfg: 'SPECIFICATION Spec\nINVARIANT Sound\n', file: 'Issue15.tla' },
+  // behaviours fixed while porting (test/regress/port): parser rules, lazy sets, ALIAS, INSTANCE of an extended module
+  { name: 'port-alias', file: 'port/Alias.tla' },
+  { name: 'port-axiom-skip', file: 'port/AxiomSkip.tla' },
+  { name: 'port-lazy-cup', file: 'port/LazyCup.tla' },
+  { name: 'port-lazy-param', file: 'port/LazyParam.tla' },
+  { name: 'port-lazy-union', file: 'port/LazyUnion.tla' },
+  { name: 'port-instance-of-extended-module', file: 'port/MCBase.tla', also: ['port/Base.tla'] },
+  { name: 'port-precedence-conflict-prefix-infix', file: 'port/PrecConflict.tla' },
+  { name: 'port-precedence-conflict-infix-prefix', file: 'port/PrecConflict2.tla' },
+  { name: 'port-step-reference', file: 'port/StepRef.tla' },
 ];

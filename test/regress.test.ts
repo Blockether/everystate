@@ -18,13 +18,16 @@ const SETTINGS: [string, Record<string, string>, string[]][] = [
   ['step cache forced', { EVERYSTATE_STEP_CACHE: 'always' }, []],
   ['2 workers', {}, ['-workers', '2']],
 ];
-for (const c of cases as { name: string; cfg: string; tla?: string; file?: string }[]) {
+type Case = { name: string; cfg?: string; tla?: string; file?: string; also?: string[] };
+for (const c of cases as Case[]) {
   test(c.name, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-regress-'));
-    const tla = c.file ? fs.readFileSync(path.join(here, 'regress', c.file), 'utf8') : c.tla!;
+    const read = (f: string) => fs.readFileSync(path.join(here, 'regress', f), 'utf8');
+    const tla = c.file ? read(c.file) : c.tla!;
     const name = /MODULE (\w+)/.exec(tla)![1];
     fs.writeFileSync(path.join(dir, name + '.tla'), tla);
-    fs.writeFileSync(path.join(dir, name + '.cfg'), c.cfg);
+    fs.writeFileSync(path.join(dir, name + '.cfg'), c.cfg ?? read(c.file!.replace(/\.tla$/, '.cfg')));
+    for (const f of c.also ?? []) fs.writeFileSync(path.join(dir, path.basename(f)), read(f));
     for (const [label, env, args] of SETTINGS) {
       const r = spawnSync(bin, [...args, name + '.tla'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
       const g = /(\d+) states generated, (\d+) distinct/.exec(r.stdout);
