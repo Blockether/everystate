@@ -159,3 +159,74 @@ test('-tool frames the periodic check like the final one', () => {
   assert.deepEqual(msgs, ['current 16', 'current 64', 'complete 128']);
   assert.equal((r.stdout.match(/@!@!@STARTMSG 2267:0 @!@!@\nFinished checking temporal properties in /g) ?? []).length, 3);
 });
+
+// Safety-shaped temporal properties (TLC's Github710 models). When the specification has no fairness
+// condition, a counterexample to [](P => []Q) is a finite behaviour, and TLC reports it during the search,
+// as soon as the state that completes it has been expanded: no stuttering line, the summary of a safety
+// violation, exit status 12, whatever -lncheck says. The counts are those of Java TLC 2026.11.06.
+const shaped = (spec: string, deadlock = true) => `SPECIFICATION ${spec}\nPROPERTY NeverThree\n${deadlock ? '' : 'CHECK_DEADLOCK FALSE\n'}`;
+const states = (out: string) => (out.match(/^State \d+: </gm) ?? []).length;
+
+test('a safety-shaped temporal property stops the search at the state that completes the counterexample', () => {
+  // TLC: exit 12, 4 states, "5 states generated, 5 distinct states found, 1 states left on queue.", depth 5
+  const r = run('SafetyShaped', shaped('Unbounded'));
+  assert.equal(r.status, 12, r.stdout);
+  assert.match(r.stdout, /Error: Temporal properties were violated\.\n\nError: The following behavior constitutes a counter-example:\n\nState 1: <Initial predicate>\nx = 0\n/);
+  assert.equal(states(r.stdout), 4);
+  assert.doesNotMatch(r.stdout, /Stuttering|Back to state|Checking temporal properties|Finished checking temporal properties/);
+  assert.deepEqual(counts(r.stdout), { generated: 5, distinct: 5, queue: 1 });
+  assert.match(r.stdout, /^The depth of the complete state graph search is 5\.$/m);
+  // TLC does this with every -lncheck, off included; several workers give the same output
+  for (const args of [['-lncheck', 'final'], ['-lncheck', 'off'], ['-workers', '3']]) {
+    const p = run('SafetyShaped', shaped('Unbounded'), args, PAR);
+    assert.equal(p.status, 12, args.join(' '));
+    assert.equal(scrub(p.stdout), scrub(r.stdout), args.join(' '));
+  }
+  const j = run('SafetyShaped', shaped('Unbounded'), ['-json']);
+  assert.equal(j.status, 12);
+  const res = JSON.parse(j.stdout.trim());
+  assert.deepEqual({ status: res.status, loopTo: res.loopTo, generated: res.generated, distinct: res.distinct, queue: res.queue }, { status: 'liveness', loopTo: -1, generated: 5, distinct: 5, queue: 1 });
+  assert.deepEqual(res.trace.map((t: { state: { x: string } }) => t.state.x), ['0', '1', '2', '3']);
+  const t = run('SafetyShaped', shaped('Unbounded'), ['-tool']);
+  assert.equal(t.status, 12);
+  assert.match(t.stdout, /@!@!@STARTMSG 2116:1 @!@!@\nTemporal properties were violated\.\n\n@!@!@ENDMSG 2116 @!@!@\n@!@!@STARTMSG 2264:1 @!@!@/);
+  assert.doesNotMatch(t.stdout, /STARTMSG (2218|2122|2267|2268)/);
+});
+
+test('a deadlocked state that completes such a counterexample: both are reported, as TLC does', () => {
+  // TLC: exit 11, the behaviour to the deadlock and then the same four states as the counterexample
+  const r = run('SafetyShaped', shaped('Spec'));
+  assert.equal(r.status, 11, r.stdout);
+  assert.match(r.stdout, /Error: Deadlock reached\.\nError: The behavior up to this point is:\n(State \d: [^\n]*\nx = \d\n\n){4}Error: Temporal properties were violated\.\n\nError: The following behavior constitutes a counter-example:\n\n(State \d: [^\n]*\nx = \d\n\n){4}4 states generated, 4 distinct states found, 0 states left on queue\.\n/);
+  // without deadlock checking: exit 12, 4 states, 4 states generated
+  const n = run('SafetyShaped', shaped('Spec', false));
+  assert.equal(n.status, 12, n.stdout);
+  assert.equal(states(n.stdout), 4);
+  assert.deepEqual(counts(n.stdout), { generated: 4, distinct: 4, queue: 0 });
+});
+
+test('with a fairness condition the same property is a liveness property, checked on the graph', () => {
+  // TLC: exit 13, four states and "State 5: Stuttering", after "Checking temporal properties for the complete state space"
+  const r = run('SafetyShaped', shaped('Fair', false));
+  assert.equal(r.status, 13, r.stdout);
+  assert.deepEqual(checks(r.stdout), ['complete 4']);
+  assert.match(r.stdout, /^State 5: Stuttering$/m);
+});
+
+test('a safety-shaped property in a large model: the counts of TLC, with any number of workers', () => {
+  // TLC: exit 12, 7 states, "3031 states generated, 929 distinct states found, 424 states left on queue.", depth 8
+  const text = `CONSTANTS K = ${K}\nM = ${M}\nSPECIFICATION NoFair\nPROPERTY NoSix\n`;
+  const r = run('LnShallow', text);
+  assert.equal(r.status, 12, r.stdout.slice(-2000));
+  assert.equal(states(r.stdout), 7);
+  assert.deepEqual(counts(r.stdout), { generated: 3031, distinct: 929, queue: 424 });
+  for (const w of ['2', '4']) assert.equal(scrub(run('LnShallow', text, ['-workers', w], PAR).stdout), scrub(r.stdout), `-workers ${w}`);
+  const res = JSON.parse(run('LnShallow', text, ['-json', '-workers', '3'], PAR).stdout.trim());
+  const c1 = res.trace.map((t: { state: { c: string } }) => +t.state.c.slice(2).split(',')[0]);
+  assert.deepEqual(c1, [0, 1, 2, 3, 4, 5, 6], 'c[1] is 4 and later 6');
+  // a property of this shape that holds: TLC's verdict and counts (exit 0, 1100001 generated, 200000 distinct)
+  const holds = run('LnShallow', `CONSTANTS K = ${K}\nM = ${M}\nSPECIFICATION NoFair\nPROPERTY NoBack\n`);
+  assert.equal(holds.status, 0);
+  assert.deepEqual(counts(holds.stdout), FULL);
+  assert.deepEqual(checks(holds.stdout), ['current 65536', 'complete 200000']);
+});

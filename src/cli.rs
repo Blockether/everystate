@@ -700,7 +700,7 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
     }
     if json {
         host.print(&format!("{}\n", result_json(&model, &res, false)));
-        return exit_code(res.status);
+        return if res.finite { 12 } else { exit_code(res.status) };
     }
     if first {
         rep.msg(2189, 0, "Computing initial states...");
@@ -710,6 +710,8 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
         75
     } else if res.code == Some(2111) {
         76
+    } else if res.finite {
+        12 // TLC: a temporal counterexample completed during the search ends the run like an invariant violation
     } else {
         exit_code(res.status)
     })
@@ -868,7 +870,7 @@ pub(crate) fn report(rep: &Reporter, model: &Model, res: &CheckResult, t0: f64) 
         rep.msg(2199, 0, &format!("{} states generated, {} distinct states found, {} states left on queue.", res.generated, res.distinct, res.queue));
         rep.msg(2194, 0, &format!("The depth of the complete state graph search is {}.", res.depth));
         if let Some(o) = &res.outdegree {
-            if res.status == "ok" || rep.tool {
+            if res.status == "ok" || (rep.tool && !res.finite) {
                 rep.msg(
                     2268,
                     0,
@@ -912,6 +914,11 @@ pub(crate) fn report(rep: &Reporter, model: &Model, res: &CheckResult, t0: f64) 
             rep.msg(2116, 1, "Temporal properties were violated.\n");
             rep.msg(2264, 1, "The following behavior constitutes a counter-example:\n");
             print_trace(rep, model, res);
+            if res.finite {
+                // found during the search: the behaviour ends in its last state (TLC prints no stuttering line)
+                summary();
+                return;
+            }
             let n = res.trace.as_ref().map_or(0, |t| t.len());
             let la = action_label(res.loop_action.map(|a| &model.actions[a]));
             match res.loop_to {
@@ -960,6 +967,11 @@ pub(crate) fn report(rep: &Reporter, model: &Model, res: &CheckResult, t0: f64) 
     if res.trace.as_ref().map_or(false, |t| !t.is_empty()) {
         rep.msg(2121, 1, "The behavior up to this point is:");
         print_trace(rep, model, res);
+    }
+    if let Some(a) = &res.also {
+        rep.msg(2116, 1, "Temporal properties were violated.\n");
+        rep.msg(2264, 1, "The following behavior constitutes a counter-example:\n");
+        print_trace(rep, model, a);
     }
     if let Some(cs) = &res.call_stack {
         rep.msg(2103, 1, &format!("The error occurred when TLC was evaluating the nested\nexpressions at the following positions:\n{}", cs));

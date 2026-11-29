@@ -32,7 +32,7 @@ generated and distinct state counts.
 Each model is run with TLC and with everystate; outcome, state counts and trace length are
 compared. TLC's results are kept in `test/tlc/tlc-cache.json` (TLC 2026.11.06; without `--cache` every
 model is run with live TLC), and the models that do not match are listed in
-`test/tlc/expected-nonpass.txt`, which `npm run gates` enforces in both directions. **383 of 414** match.
+`test/tlc/expected-nonpass.txt`, which `npm run gates` enforces in both directions. **385 of 414** match.
 5 are skipped because TLC itself times out. `pcal/Detlefs` takes about 40 of the 60 seconds allowed and may time out on a
 slower machine; the expected list allows that.
 
@@ -45,7 +45,7 @@ slower machine; the expected list allows that.
 | SANY-only semantic errors | 4 | `suite/test212`, `213`, `214`, `217` |
 | Large assumption suites on TLC value internals | 3 | `EmptySetEqAssume`, `ValueSemanticsAssume`, `KSubsetAssume` |
 | TLC normalizes sets lazily | 3 | `NormalizationAssume`, `NormalizationLiveness`, `NormalizationTLCSet` |
-| TLC checks safety-shaped temporal properties during the search | 3 | `Github710b`, `Github710d`, `InitialLivenessEvaluationError` |
+| TLC evaluates the predicates of temporal properties as each state is found, and reports an error in one then | 1 | `InitialLivenessEvaluationError` |
 
 ## pstack `statechart` corpus
 

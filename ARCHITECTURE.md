@@ -227,6 +227,17 @@ When the check runs is TLC's `-lncheck` (`CheckOptions::lncheck`):
   complete one and a lasso found in it is a counterexample. The run stops there with exit status 13.
 - `off`: never (TLC reports success).
 
+One kind of violation does not wait for any of these checks, in TLC and here (`Onfly`, `liveness::expanded`):
+when the specification puts no `[]<>` or `<>[]` condition on a counterexample (no fairness) and the
+property is safety-shaped, as `[](P => []Q)` is, a counterexample is a finite behaviour followed by
+stuttering. The branch's tableau then has the empty particle, and the graph of (state, particle) pairs is
+followed during the search, as far as the expanded states go; when a state has just been expanded and a
+pair at it has the empty particle as a tableau successor, the path to that pair is reported: no stuttering
+line, exit status 12, and after a deadlock at the same state if there is one. The predicates of such a
+branch are therefore evaluated once more than in the checks of the graph; other models pay one test per
+expanded state. `Checker::search` and the merge of `Par::level` call it at the same point, after the
+successors of the state are recorded.
+
 TLC decides by the clock when a periodic check happens: 3 s after the search starts, then once a minute,
 if the graph grew by more than 10 % and liveness checking has taken under 20 % of the run time
 (`ModelChecker.doPeriodicWork`, `LiveCheck.doLiveCheck`). So with the default TLC's output, its
@@ -260,7 +271,8 @@ depth, the states below `sid` rebuilt from their serialised form). The two must 
   order of `TLCGet("level")` updates) and `par::expand` / `par::expand_init`: they are two copies of the
   same steps and must stay in step.
 - **Where a periodic liveness check may run**: `Checker::search` and the merge loop of `Par::level` test
-  `sid == live_next` at the same point, before state `sid` is expanded.
+  `sid == live_next` at the same point, before state `sid` is expanded; both call `liveness::expanded`
+  after state `sid` is expanded when `onfly` is set.
 - **The fingerprint** (`value_word`, `Hasher`, `var_term`, `fp_finish`): `fingerprint`, `row_fingerprint`
   and `parent_terms` must agree; `par.rs` uses the same functions.
 - **The value representation**: `par.rs` serialises every variant (`T_*` tags); `stepcache::vsize` sizes

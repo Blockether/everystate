@@ -15,4 +15,9 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 Stable == <>[](x = 1)
 Flips == []<>(x = 1)
 Toggle == (x = 0) ~> (x = 1)
+(* Safety-shaped temporal properties: a counterexample is a finite behaviour. Without fairness
+   (NoFair) TLC reports one during the search, when the state that completes it is expanded. *)
+NoFair == Init /\ [][Next]_vars
+NoSix == [](c[1] = 4 => [](c[1] # 6))
+NoBack == [](c[1] = 3 => [](c[1] # 1))
 ====

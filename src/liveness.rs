@@ -63,12 +63,14 @@ fn mk_junc(and: bool, items: Vec<L>) -> L {
     Rc::new(if and { LE::And(out, l) } else { LE::Or(out, l) })
 }
 
+#[derive(Clone)]
 enum AtomKind {
     Expr(N),
     /// <<A>>_v built from WF_v(A) / SF_v(A)
     Angle(N, N),
     EnabledAngle(N, N),
 }
+#[derive(Clone)]
 struct Atom {
     kind: AtomKind,
     ctx: C,
@@ -1319,6 +1321,213 @@ fn describe(e: &Fail) -> String {
 // lasso found in it is a behaviour of the specification that satisfies the fairness conditions and
 // violates the property. Nothing is concluded from a check that finds none.
 
+// ---- Safety-shaped temporal properties, during the search ----
+//
+// What TLC does (tlc2/tool/liveness/LiveCheck.java, TableauLiveChecker): it builds the graph of (state,
+// tableau node) pairs while the search runs. Worker.run calls addNextState for a state when all its
+// successors are generated (also after reporting a deadlock there), with the stuttering step among the
+// successors. A pair is explored when its state is expanded ("done"). In the recursive addNextState
+// (:869-960), when a tableau successor of the pair is consistent with the state and accepting
+// (TBGraphNode.isAccepting: the empty particle, which only leads to itself) and one of the branch's
+// possible error models has no []<> or <>[] condition (OrderOfSolution.hasEmptyPEM), the pair ends a
+// counterexample: every promise is fulfilled and nothing is left to hold, so the path to it followed by
+// stuttering violates the property. printErrorTrace (:796-860) prints "Temporal property ... was
+// violated", the path with repeated states dropped and no stuttering line, and stops the search; the
+// exit status is that of an invariant violation, 12. `-lncheck` plays no part, `off` included.
+//
+// `Onfly` is the same graph for the branches that can end this way (a tableau with the empty particle,
+// a possible error model without conditions). A pair at a state that is not expanded yet waits in
+// `pend`, unevaluated; when `expanded` is called for the state its predicates are evaluated, and from
+// each pair that holds the graph is followed along the state's recorded steps and the stuttering step,
+// through expanded states as far as it goes. The first pair with the empty particle among its tableau
+// successors is reported. That is sound for the reason above: the path consists of steps of the
+// specification, and stuttering for ever in its last state is always a behaviour.
+
+/// One branch: its tableau and the pairs reached so far.
+struct OnflyGroup {
+    preds: Vec<Vec<L>>,
+    succ: Vec<Vec<u32>>,
+    init: Vec<u32>,
+    /// the empty particle is among the successors
+    to_sink: Vec<bool>,
+    /// 64-bit words per state in `seen`
+    words: usize,
+    /// per state, the particles a pair has been recorded for (as a pair or waiting in `pend`)
+    seen: Vec<u64>,
+    /// per state not expanded yet: (particle, the pair it is reached from)
+    pend: Vec<Vec<(u32, u32)>>,
+    n_state: Vec<u32>,
+    n_parent: Vec<u32>,
+}
+pub struct Onfly {
+    atoms: Vec<Atom>,
+    groups: Vec<OnflyGroup>,
+}
+const NO_PAIR: u32 = u32::MAX;
+
+fn eval_plain(live: &Liveness, x: &LE, s: &StateRef) -> R<bool> {
+    match x {
+        LE::Bool(v) => Ok(*v),
+        LE::Not(a, _) => Ok(!eval_plain(live, a, s)?),
+        LE::And(xs, _) => {
+            for y in xs {
+                if !eval_plain(live, y, s)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        LE::Or(xs, _) => {
+            for y in xs {
+                if eval_plain(live, y, s)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        LE::Atom { id, lvl } if *lvl <= 1 => live.eval_atom(*id, s, None),
+        _ => config_err("TLC cannot handle a temporal formula with an action in a state-level position.".into()),
+    }
+}
+
+impl OnflyGroup {
+    /// Records the pair (state, particle); false if it was recorded before.
+    fn mark(&mut self, s: usize, p: u32) -> bool {
+        let (w, bit) = (s * self.words + p as usize / 64, 1u64 << (p % 64));
+        let new = self.seen[w] & bit == 0;
+        self.seen[w] |= bit;
+        new
+    }
+    fn consistent(&self, live: &Liveness, p: u32, s: &StateRef) -> R<bool> {
+        for x in &self.preds[p as usize] {
+            if !eval_plain(live, x, s)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    fn add(&mut self, s: usize, parent: u32) -> u32 {
+        self.n_state.push(s as u32);
+        self.n_parent.push(parent);
+        (self.n_state.len() - 1) as u32
+    }
+    /// State `sid` has been expanded. Returns the pair that ends a counterexample, if there is one now.
+    fn step(&mut self, live: &Liveness, ck: &Checker, sid: usize, load: &mut dyn FnMut(&Checker, usize) -> StateRef) -> R<Option<u32>> {
+        let n = ck.states.len();
+        if self.pend.len() < n {
+            self.pend.resize_with(n, Vec::new);
+            self.seen.resize(n * self.words, 0);
+        }
+        let mut cand = std::mem::take(&mut self.pend[sid]);
+        if ck.parent[sid] == NO_PARENT {
+            for i in 0..self.init.len() {
+                let p = self.init[i];
+                if self.mark(sid, p) {
+                    cand.push((p, NO_PAIR));
+                }
+            }
+        }
+        if cand.is_empty() {
+            return Ok(None);
+        }
+        let s = load(ck, sid);
+        let mut stack: Vec<(u32, u32)> = vec![];
+        for (p, parent) in cand {
+            if self.consistent(live, p, &s)? {
+                let m = self.add(sid, parent);
+                if self.to_sink[p as usize] {
+                    return Ok(Some(m));
+                }
+                stack.push((m, p));
+            }
+        }
+        while let Some((m, p)) = stack.pop() {
+            let t = self.n_state[m as usize] as usize;
+            let steps = ck.succ[t].len();
+            // the recorded steps of t, then the stuttering step
+            for k in 0..=steps {
+                let u = if k < steps { ck.succ[t][k] as usize } else { t };
+                for j in 0..self.succ[p as usize].len() {
+                    let q = self.succ[p as usize][j];
+                    if !self.mark(u, q) {
+                        continue;
+                    }
+                    if u > sid {
+                        self.pend[u].push((q, m));
+                        continue;
+                    }
+                    let us = if u == sid { s.clone() } else { load(ck, u) };
+                    if self.consistent(live, q, &us)? {
+                        let m2 = self.add(u, m);
+                        if self.to_sink[q as usize] {
+                            return Ok(Some(m2));
+                        }
+                        stack.push((m2, q));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// State `sid` has just been expanded (its successors are recorded, `ck.head` is past it). Returns the
+/// result that ends the run: a counterexample to a safety-shaped temporal property that this state
+/// completes, or an error in evaluating one. `load` gives an expanded state by its number.
+pub(crate) fn expanded(ck: &mut Checker, sid: usize, load: &mut dyn FnMut(&Checker, usize) -> StateRef) -> Option<CheckResult> {
+    let mut of = ck.onfly.take()?;
+    let c: &Checker = ck;
+    let mut live = Liveness::new(c.model, c);
+    live.atoms = std::mem::take(&mut of.atoms);
+    let mut found: R<Option<CheckResult>> = Ok(None);
+    for g in of.groups.iter_mut() {
+        match g.step(&live, c, sid, load) {
+            Ok(None) => {}
+            Err(e) => {
+                found = Err(e);
+                break;
+            }
+            Ok(Some(mut m)) => {
+                // the path to the pair, in states, without the repetitions of stuttering
+                let mut ids: Vec<usize> = vec![];
+                loop {
+                    let s = g.n_state[m as usize] as usize;
+                    if ids.last() != Some(&s) {
+                        ids.push(s);
+                    }
+                    m = g.n_parent[m as usize];
+                    if m == NO_PAIR {
+                        break;
+                    }
+                }
+                ids.reverse();
+                let mut steps: Vec<TraceStep> = vec![];
+                for (i, &s) in ids.iter().enumerate() {
+                    let action = if i == 0 { None } else { c.succ[ids[i - 1]].iter().position(|t| *t as usize == s).map(|j| c.succ_act[ids[i - 1]][j] as usize) };
+                    steps.push(TraceStep { state: load(c, s), action, id: s as i64 });
+                }
+                let mut r = c.result("liveness");
+                if c.model.live_props.len() == 1 {
+                    r.name = Some(c.model.live_props[0].name.clone());
+                }
+                r.trace = Some(steps);
+                r.loop_to = Some(-1);
+                r.finite = true;
+                found = Ok(Some(r));
+                break;
+            }
+        }
+    }
+    of.atoms = std::mem::take(&mut live.atoms);
+    drop(live);
+    let r = match found {
+        Ok(r) => r,
+        Err(e) => Some(c.error(c.describe_err(&e, true), None)),
+    };
+    ck.onfly = Some(of);
+    r
+}
+
 /// The factor by which the number of expanded states grows between two periodic checks.
 pub const LNCHECK_GROWTH: usize = 4;
 
@@ -1366,6 +1575,7 @@ pub fn model_check<'a>(model: &'a Model, opts: CheckOptions, events: &mut dyn Ev
         Ok(None) => {}
         Ok(Some(p)) => {
             branches = p.branches;
+            checker.onfly = p.onfly(model, &checker);
             prepared = Some(Box::new(p));
             events.liveness("branches", branches, checker.depth, checker.generated, checker.states.len() as u64);
         }
@@ -1376,6 +1586,7 @@ pub fn model_check<'a>(model: &'a Model, opts: CheckOptions, events: &mut dyn Ev
     }
     let mut result = checker.run(events);
     checker.live_next = usize::MAX;
+    checker.onfly = None;
     if let Some(p) = checker.live.take() {
         prepared = Some(p);
     }
@@ -1483,6 +1694,40 @@ impl PreparedLiveness {
             return Err(r);
         }
         Ok(Some(PreparedLiveness { atoms: live.atoms, atom_ids: live.atom_ids, groups: live.groups.take().unwrap_or_default(), branches, kept: Kept::default() }))
+    }
+
+    /// The branches whose counterexamples can end in a finite prefix (see `Onfly`); None if there are none.
+    pub(crate) fn onfly<'a>(&self, model: &'a Model, checker: &Checker<'a>) -> Option<Box<Onfly>> {
+        let live = Liveness::new(model, checker);
+        let mut groups = vec![];
+        for g in &self.groups {
+            if matches!(&*g.tf, LE::Bool(_)) || !g.pems.iter().any(|p| p.ae_state.is_empty() && p.ae_action.is_empty() && p.ea.is_empty()) {
+                continue;
+            }
+            let tb = match live.build_tableau(&g.tf) {
+                Ok(tb) => tb,
+                Err(_) => continue, // reported by the check of the graph
+            };
+            let sink: Vec<bool> = tb.parts.iter().map(|p| p.set.is_empty()).collect();
+            if !sink.iter().any(|x| *x) {
+                continue;
+            }
+            groups.push(OnflyGroup {
+                preds: tb.parts.iter().map(|p| p.preds.clone()).collect(),
+                succ: tb.parts.iter().map(|p| p.succ.iter().map(|q| *q as u32).collect()).collect(),
+                init: tb.init.iter().map(|q| *q as u32).collect(),
+                to_sink: tb.parts.iter().map(|p| p.succ.iter().any(|q| sink[*q])).collect(),
+                words: tb.parts.len().div_ceil(64),
+                seen: vec![],
+                pend: vec![],
+                n_state: vec![],
+                n_parent: vec![],
+            });
+        }
+        if groups.is_empty() {
+            return None;
+        }
+        Some(Box::new(Onfly { atoms: self.atoms.clone(), groups }))
     }
 
     /// Checks the graph recorded in `checker` (states, successors, initial states). Nothing is carried

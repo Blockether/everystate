@@ -29,6 +29,12 @@ pub struct CheckResult {
     pub loop_to: Option<i64>,
     pub loop_action: Option<usize>,
     pub live_branches: usize,
+    /// liveness: the counterexample is the trace followed by stuttering, and was found during the search
+    /// when its last state was expanded (a safety-shaped temporal property; liveness.rs, `Onfly`). TLC
+    /// reports it without a stuttering line and exits with status 12.
+    pub finite: bool,
+    /// deadlock: the temporal counterexample that the deadlocked state completes as well; TLC prints both
+    pub also: Option<Box<CheckResult>>,
     /// TLC-style list of nested expression positions for evaluation errors
     pub call_stack: Option<String>,
     /// TLC message code for `message`, when it is not a generic error
@@ -366,6 +372,9 @@ pub struct Checker<'a> {
     /// all a model without temporal properties pays (one comparison per expanded state).
     pub(crate) live: Option<Box<crate::liveness::PreparedLiveness>>,
     pub(crate) live_next: usize,
+    /// Safety-shaped temporal properties, checked as each state is expanded (liveness.rs, `Onfly`); None
+    /// when the model has none, which is all other models pay (one test per expanded state).
+    pub(crate) onfly: Option<Box<crate::liveness::Onfly>>,
     /// what a periodic check found while the parallel search was merging a level
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) live_hit: Option<CheckResult>,
@@ -469,6 +478,7 @@ impl<'a> Checker<'a> {
             t_start: 0.0,
             live: None,
             live_next: usize::MAX,
+            onfly: None,
             live_hit: None,
             #[cfg(not(target_arch = "wasm32"))]
             par: None,
@@ -641,6 +651,8 @@ impl<'a> Checker<'a> {
             loop_to: None,
             loop_action: None,
             live_branches: 0,
+            finite: false,
+            also: None,
             call_stack: None,
             code: None,
             generated: self.generated,
@@ -1291,9 +1303,22 @@ impl<'a> Checker<'a> {
                 }
             }
             self.outdeg.push(fresh);
-            if succ_act.is_empty() && self.opts.check_deadlock {
+            let dead = succ_act.is_empty() && self.opts.check_deadlock;
+            // state `sid` is expanded: does it complete a counterexample to a safety-shaped temporal
+            // property? (par.rs: the same call in the merge.) TLC reports a deadlock first and then this.
+            let mut also = None;
+            if self.onfly.is_some() {
+                self.sync_stats();
+                match crate::liveness::expanded(self, sid, &mut |ck, i| ck.state_at(i)) {
+                    Some(r) if !dead => return r,
+                    Some(r) if r.status == "liveness" => also = Some(Box::new(r)),
+                    _ => {}
+                }
+            }
+            if dead {
                 let mut r = self.result("deadlock");
                 r.trace = Some(self.trace_to(sid));
+                r.also = also;
                 return r;
             }
             if sid & 1023 == 0 {
