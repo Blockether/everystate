@@ -12,11 +12,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import * as refs from '../refs.mjs';
 
 const here = path.resolve(import.meta.dirname, '../..');
-const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
-const TLA2TOOLS = process.env.TLA2TOOLS ?? '/home/user/refs/tla2tools.jar';
-const TLA_LIBRARY = process.env.TLA_LIBRARY ?? '/home/user/refs/tlapm/library:/home/user/refs/CommunityModules/modules';
+const EXAMPLES = process.env.EXAMPLES ?? refs.EXAMPLES;
+const TLA2TOOLS = process.env.TLA2TOOLS ?? refs.TLA2TOOLS_JAR;
+const TLA_LIBRARY = process.env.TLA_LIBRARY ?? refs.TLA_LIBRARY;
 const RS = process.env.EVERYSTATE_CMD ?? path.join(here, 'target/release/everystate');
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };

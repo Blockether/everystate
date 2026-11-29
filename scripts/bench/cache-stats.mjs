@@ -5,11 +5,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { EXAMPLES as EXAMPLES_DEFAULT } from '../refs.mjs';
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const here = path.resolve(import.meta.dirname, '../..');
 const BIN = path.resolve(opt('--bin', path.join(here, 'target/release/everystate')));
-const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
+const EXAMPLES = process.env.EXAMPLES ?? EXAMPLES_DEFAULT;
 const timeout = Number(opt('--timeout', 120)) * 1000, minCalls = Number(opt('--min-calls', 0)), maxRuntime = Number(opt('--max-runtime', 5));
 const cases = [];
 for (const c of opt('--corpus', 'bench').split(',')) {

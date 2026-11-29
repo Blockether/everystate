@@ -13,17 +13,18 @@
 //           tlc       every (spec, cfg) pair of TLC's test-model directory
 //           dir:PATH  every (spec, cfg) pair under PATH (e.g. the cfg directory written by feynman-bench.ts);
 //                     a Module-*.cfg beside Module.tla is run against Module.tla
-//   env: EXAMPLES (default /home/user/refs/Examples), TLC_TESTS (default the test-model dir of /home/user/refs/tlaplus)
+//   env: EXAMPLES (default $EVERYSTATE_REFS/Examples), TLC_TESTS (default the test-model dir of $EVERYSTATE_REFS/tlaplus)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import * as refs from '../refs.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const here = path.resolve(import.meta.dirname, '../..');
 const BIN = path.join(here, 'target/release/everystate');
-const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
-const TLC_TESTS = process.env.TLC_TESTS ?? '/home/user/refs/tlaplus/tlatools/org.lamport.tlatools/test-model';
+const EXAMPLES = process.env.EXAMPLES ?? refs.EXAMPLES;
+const TLC_TESTS = process.env.TLC_TESTS ?? refs.TLC_TEST_MODELS;
 const jobs = Number(opt('--jobs', 3)), timeout = Number(opt('--timeout', 120)) * 1000, maxRuntime = Number(opt('--max-runtime', 5));
 const filter = opt('--filter', '');
 const extraEnv = {};

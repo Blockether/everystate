@@ -15,7 +15,7 @@ def opt(name, default):
 out = opt("--out", "bench/workers-ab.json"); runs = int(opt("--runs", "3")); workers = opt("--workers", "1,4").split(",")
 examples = [x for x in opt("--examples", "").split(",") if x]
 bins = [os.path.abspath(b) for b in args]
-CFG = os.environ.get("FEYNMAN_CFG", ""); EX = os.environ.get("EXAMPLES", "/home/user/refs/Examples")
+CFG = os.environ.get("FEYNMAN_CFG", ""); EX = os.environ.get("EXAMPLES") or os.path.join(os.environ.get("EVERYSTATE_REFS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "refs"), "Examples")
 models = [(n, os.path.join(CFG, "large", n), ["-deadlock", "-json", "-config", m + ".cfg", m + ".tla"]) for n, m in
           [("OrSet-fixed-f4", "OrSet"), ("ReadRepair-fixed-f6", "ReadRepair"), ("LostUpdate-fixed-f6", "LostUpdate"), ("LeaseLock-fixed-f5", "LeaseLock")]]
 for e in examples:

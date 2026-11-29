@@ -10,12 +10,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import * as refs from '../refs.mjs';
 
 const here = path.resolve(import.meta.dirname, '../..');
-const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
+const EXAMPLES = process.env.EXAMPLES ?? refs.EXAMPLES;
 const TS_CLI = process.env.TS_CLI ?? path.resolve(here, 'ts-engine-removed/cli.ts');
-const TLA2TOOLS = process.env.TLA2TOOLS ?? '/home/user/refs/tla2tools.jar';
-const TLA_LIBRARY = process.env.TLA_LIBRARY ?? '/home/user/refs/tlapm/library:/home/user/refs/CommunityModules/modules';
+const TLA2TOOLS = process.env.TLA2TOOLS ?? refs.TLA2TOOLS_JAR;
+const TLA_LIBRARY = process.env.TLA_LIBRARY ?? refs.TLA_LIBRARY;
 const RS = path.join(here, 'target/release/everystate');
 const WASM_CLI = path.join(here, 'wasm/cli.mjs');
 

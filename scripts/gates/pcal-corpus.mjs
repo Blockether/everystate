@@ -6,8 +6,8 @@
 //
 // usage: node scripts/gates/pcal-corpus.mjs [--tlaplus DIR] [--examples DIR] [--jar tla2tools.jar]
 //          [--cache DIR] [--filter STR] [--show] [--check N] [--check-timeout SECONDS]
-//   --tlaplus   a checkout of tlaplus/tlaplus (default /home/user/refs/tlaplus)
-//   --examples  a checkout of tlaplus/Examples (default /home/user/refs/Examples)
+//   --tlaplus   a checkout of tlaplus/tlaplus (default $EVERYSTATE_REFS/tlaplus)
+//   --examples  a checkout of tlaplus/Examples (default $EVERYSTATE_REFS/Examples)
 //   --show      print a diff for each mismatch
 //   --variants  also translate every file with each of a set of other option combinations
 //   --extra DIR more modules to compare (default test/pcal of this repository); a file Name.opts
@@ -23,12 +23,13 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { TLAPLUS, EXAMPLES, TLA2TOOLS_JAR } from '../refs.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] : dflt);
-const tlaplus = path.resolve(opt('--tlaplus', '/home/user/refs/tlaplus'));
-const examples = path.resolve(opt('--examples', '/home/user/refs/Examples'));
-const jar = path.resolve(opt('--jar', '/home/user/refs/tla2tools.jar'));
+const tlaplus = path.resolve(opt('--tlaplus', TLAPLUS));
+const examples = path.resolve(opt('--examples', EXAMPLES));
+const jar = path.resolve(opt('--jar', TLA2TOOLS_JAR));
 const cacheDir = path.resolve(opt('--cache', path.join(os.tmpdir(), 'everystate-pcal-cache')));
 const filter = opt('--filter', '');
 const show = args.includes('--show');

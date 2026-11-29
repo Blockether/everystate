@@ -1,14 +1,24 @@
 // Differential test: run the reference Java TLC and everystate on every (spec, cfg) pair found under a
 // directory and compare outcome class and state counts.
-// usage: node scripts/gates/diff-tlc.mjs DIR [--jar tla2tools.jar] [--timeout SEC] [--jobs N] [--filter STR] [--cache FILE]
+// usage: node scripts/gates/diff-tlc.mjs [DIR] [--jar tla2tools.jar] [--timeout SEC] [--jobs N] [--filter STR] [--cache FILE]
+//          [--mem-kb N]
+//   --cache FILE   TLC's results are read from FILE and a result that is missing there is added to it, so TLC
+//                  runs once per model (test/tlc/tlc-cache.json holds them for TLC 2026.11.06)
+//   --mem-kb N     address-space limit for each everystate process, in KB (`ulimit -v`; default 8000000,
+//                  0 for none). One model, checkpoint/InfiniteStateSpace, has no reachable end and grows by
+//                  about 300 MB a second until the timeout: without a limit, a few such runs take the machine down.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { TLC_TEST_MODELS, TLA2TOOLS_JAR } from '../refs.mjs';
 const args = process.argv.slice(2);
-const root = path.resolve(args[0]);
+const root = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : TLC_TEST_MODELS); // default: TLC's test-model directory under $EVERYSTATE_REFS/tlaplus
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const jar = opt('--jar', '/home/user/refs/tla2tools.jar'), timeout = Number(opt('--timeout', 60)) * 1000;
+const jar = opt('--jar', TLA2TOOLS_JAR), timeout = Number(opt('--timeout', 60)) * 1000;
 const jobs = Number(opt('--jobs', 3)), filter = opt('--filter', ''), cacheFile = opt('--cache', '');
+const memKb = Number(opt('--mem-kb', 8000000));
+// everystate under the address-space limit: sh sets the limit and replaces itself with the command
+const capped = (cmd, argv) => memKb > 0 ? ['sh', ['-c', `ulimit -v ${memKb} 2>/dev/null; exec "$0" "$@"`, cmd, ...argv]] : [cmd, argv];
 const cli = path.resolve(import.meta.dirname, '../../src/cli.ts');
 const cache = cacheFile && fs.existsSync(cacheFile) ? JSON.parse(fs.readFileSync(cacheFile, 'utf8')) : {};
 const cases = [];
@@ -67,7 +77,7 @@ async function worker() {
       if (cacheFile) fs.writeFileSync(cacheFile, JSON.stringify(cache));
     }
     const alt = process.env.EVERYSTATE_CMD ?? (fs.existsSync(cli) ? undefined : path.resolve(import.meta.dirname, '../../target/release/everystate')); // the Rust binary when the TypeScript engine is absent; // alternative engine with the same command line (e.g. the Rust binary)
-    const r = alt ? await run(alt, ['-config', path.basename(c.cfg), path.basename(c.spec)], dir)
+    const r = alt ? await run(...capped(alt, ['-config', path.basename(c.cfg), path.basename(c.spec)]), dir)
       : await run(process.execPath, ['--experimental-strip-types', '--no-warnings', '--stack-size=30000', '--max-old-space-size=3000', cli, '-config', path.basename(c.cfg), path.basename(c.spec)], dir);
     const mine = summarise(r);
     if (mine.kind.startsWith('other') || mine.kind === 'error' || mine.kind === 'parse-error' || mine.kind === 'config-error') mine.tail = r.o.split('\n').filter(l => /Error|error|at line|Unknown|Expected/.test(l)).slice(0, 2).join(' | ').slice(0, 220);

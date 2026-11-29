@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { TLAPLUS, EXAMPLES, TLA2TOOLS_JAR } from '../refs.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] : dflt);
@@ -17,9 +18,9 @@ const numbers = args.filter(a => /^\d+$/.test(a)).map(Number);
 const N = numbers[0] ?? 10;
 let seed = numbers[1] ?? 1;
 const withJava = args.includes('--java');
-const tlaplus = path.resolve(opt('--tlaplus', '/home/user/refs/tlaplus'));
-const examples = path.resolve(opt('--examples', '/home/user/refs/Examples'));
-const jar = path.resolve(opt('--jar', '/home/user/refs/tla2tools.jar'));
+const tlaplus = path.resolve(opt('--tlaplus', TLAPLUS));
+const examples = path.resolve(opt('--examples', EXAMPLES));
+const jar = path.resolve(opt('--jar', TLA2TOOLS_JAR));
 const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../../target/release/everystate');
 
 const rnd = () => {

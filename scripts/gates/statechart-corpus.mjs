@@ -1,12 +1,13 @@
 // Runs the (unmodified) pstack `statechart` skill script on its own test corpus, but with everystate
 // standing in for Java+TLC, and compares the chart and report with the committed expectations.
-// usage: node scripts/gates/statechart-corpus.mjs /path/to/pstack/skills/statechart/scripts [--filter STR] [--show]
+// usage: node scripts/gates/statechart-corpus.mjs [/path/to/pstack/skills/statechart/scripts] [--filter STR] [--show]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { STATECHART_SCRIPTS } from '../refs.mjs';
 const args = process.argv.slice(2);
-const sc = path.resolve(args[0]);
+const sc = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : STATECHART_SCRIPTS); // default: under $EVERYSTATE_REFS/cursor-plugins
 const filter = args.includes('--filter') ? args[args.indexOf('--filter') + 1] : '';
 const corpus = path.join(sc, 'test/corpus');
 const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-shim-'));

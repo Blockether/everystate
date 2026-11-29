@@ -2,7 +2,7 @@
 // `-json` result line must be identical (verdict, violated property, message, generated / distinct
 // state counts, queue, depth and the complete counterexample trace).
 //
-// usage: node scripts/gates/workers-check.mjs EXAMPLES_DIR [--workers 4] [--eager] [--chunk N] [--repeat 1]
+// usage: node scripts/gates/workers-check.mjs [EXAMPLES_DIR] [--workers 4] [--eager] [--chunk N] [--repeat 1]
 //          [--max-runtime SEC] [--timeout SEC] [--filter STR] [--jobs 2] [--dump]
 //
 //   --eager    start the workers at the first level and search every level in parallel, however small
@@ -14,8 +14,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { EXAMPLES } from '../refs.mjs';
 const args = process.argv.slice(2);
-const root = args[0];
+const root = args[0] && !args[0].startsWith('--') ? args[0] : EXAMPLES; // default: $EVERYSTATE_REFS/Examples
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const maxRuntime = Number(opt('--max-runtime', 5)), timeout = Number(opt('--timeout', 120)) * 1000;
 const filter = opt('--filter', ''), jobs = Number(opt('--jobs', 2));

@@ -1,11 +1,12 @@
 // Runs everystate on the tlaplus/Examples corpus and compares against the results recorded in the
 // official manifest.json files (result kind, distinct states, total states, depth).
-// usage: node scripts/gates/conformance.mjs EXAMPLES_DIR [--max-runtime SEC] [--timeout SEC] [--filter STR] [--jobs N]
+// usage: node scripts/gates/conformance.mjs [EXAMPLES_DIR] [--max-runtime SEC] [--timeout SEC] [--filter STR] [--jobs N]
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { EXAMPLES } from '../refs.mjs';
 const args = process.argv.slice(2);
-const root = args[0];
+const root = args[0] && !args[0].startsWith('--') ? args[0] : EXAMPLES; // default: $EVERYSTATE_REFS/Examples
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const maxRuntime = Number(opt('--max-runtime', 30)), timeout = Number(opt('--timeout', 120)) * 1000;
 const filter = opt('--filter', ''), jobs = Number(opt('--jobs', 4));

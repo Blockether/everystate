@@ -3,13 +3,14 @@
 // exhaustively the script reports whether simulation finds the same violation. Every simulation runs
 // with EVERYSTATE_SIM_REPLAY=1, so each reported trace is replayed against the exhaustive checker's
 // initial states and successor function (a trace that is not a behaviour gives status "replay-failed").
-// usage: node scripts/gates/simulate-check.mjs EXAMPLES_DIR [--max-runtime SEC] [--timeout SEC] [--traces N]
+// usage: node scripts/gates/simulate-check.mjs [EXAMPLES_DIR] [--max-runtime SEC] [--timeout SEC] [--traces N]
 //          [--depth N] [--seeds N] [--filter STR] [--jobs N] [--list]
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { EXAMPLES } from '../refs.mjs';
 const args = process.argv.slice(2);
-const root = args[0];
+const root = args[0] && !args[0].startsWith('--') ? args[0] : EXAMPLES; // default: $EVERYSTATE_REFS/Examples
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const maxRuntime = Number(opt('--max-runtime', 5)), timeout = Number(opt('--timeout', 120)) * 1000;
 const traces = Number(opt('--traces', 500)), depth = Number(opt('--depth', 100)), seeds = Number(opt('--seeds', 3));

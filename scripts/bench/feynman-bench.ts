@@ -4,7 +4,8 @@
 //
 //   bun scripts/bench/feynman-bench.ts [--runs 3] [--min-states N] [--only Module] [--skip-feynman-timing]
 //                                [--large] [--out DIR] [--json FILE]
-//   env: FEYNMAN (clone root, default /home/user/refs/feynman), EVERYSTATE (binary, default target/release),
+//   env: FEYNMAN (clone root, default $EVERYSTATE_REFS/feynman; fetch-refs.sh does not fetch it: it has no licence),
+//        EVERYSTATE (binary, default target/release),
 //        EVERYSTATE_ENGINE and any other EVERYSTATE_* variable are passed through to the binary.
 //
 // Default mode: for every configuration of Feynman's corpus that has a TLA+ oracle (125 at commit 80e674b)
@@ -20,8 +21,9 @@ import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } f
 import { loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { ref } from "../refs.mjs";
 
-const FEY = process.env.FEYNMAN ?? "/home/user/refs/feynman";
+const FEY = process.env.FEYNMAN ?? ref("feynman");
 const ES = process.env.EVERYSTATE ?? resolve(import.meta.dir, "../../target/release/everystate");
 const { values } = parseArgs({
   options: {

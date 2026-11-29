@@ -16,7 +16,7 @@ def opt(name, default):
 out = opt("--out", None); runs = int(opt("--runs", "5")); sets = opt("--sets", "large5,large11,bench12").split(",")
 bins = [os.path.abspath(b) for b in args]
 CFG = os.environ.get("FEYNMAN_CFG", "")
-EX = os.environ.get("EXAMPLES", "/home/user/refs/Examples")
+EX = os.environ.get("EXAMPLES") or os.path.join(os.environ.get("EVERYSTATE_REFS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "refs"), "Examples")
 models = []  # (set, name, cwd, argv)
 if "large5" in sets:
     for name, mod in [("OrSet-fixed-f1", "OrSet"), ("OrSet-fixed-f4", "OrSet"), ("ReadRepair-fixed-f6", "ReadRepair"), ("LostUpdate-fixed-f6", "LostUpdate"), ("LeaseLock-fixed-f5", "LeaseLock")]:
