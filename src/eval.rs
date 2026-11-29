@@ -523,9 +523,9 @@ pub struct Evaluator {
 /// environment (where a substitution could stand for it). None for everything else.
 #[inline]
 pub(crate) fn plain_var(e: N, ctx: &C) -> Option<i64> {
-    if let E::App { args, sel, r, .. } = &e.e {
+    if let E::App { args, r, .. } = &e.e {
         if let Res::Decl(d) = r.get() {
-            if d.is_var && d.idx.get() >= 0 && args.is_empty() && sel.is_none() && ctx.as_ref().map_or(true, |c| !c.env && c.base.is_none()) {
+            if d.is_var && d.idx.get() >= 0 && args.is_empty() && ctx.as_ref().map_or(true, |c| !c.env && c.base.is_none()) {
                 return Some(d.idx.get() as i64);
             }
         }
@@ -779,8 +779,8 @@ impl Evaluator {
             E::Dot { e, field } => {
                 // m.f where m is a local name bound to a record that has the field: the value is at hand,
                 // no thunk is needed (anything else, including a missing field, stays delayed)
-                if let E::App { name, args, sel, r, .. } = &e.e {
-                    if args.is_empty() && sel.is_none() && matches!(r.get(), Res::Local) {
+                if let E::App { name, args, r, .. } = &e.e {
+                    if args.is_empty() && matches!(r.get(), Res::Local) {
                         let mut c = ctx.as_ref();
                         while let Some(node) = c {
                             if node.name == *name {
@@ -796,7 +796,7 @@ impl Evaluator {
                     }
                 }
             }
-            E::App { name, args, sel, r, .. } if args.is_empty() && sel.is_none() => match r.get() {
+            E::App { name, args, r, .. } if args.is_empty() => match r.get() {
                 Res::Local => return self.lookup_value(ctx, *name, Some(n)),
                 Res::Def(d) => {
                     let d = d.resolved();
@@ -904,8 +904,8 @@ impl Evaluator {
     /// Expand an `app` node one step: the body/context it denotes, or None if it is a plain value or builtin.
     pub fn expand_app(&self, n: N, ctx: &C) -> R<Expansion> {
         check_stack()?;
-        let (name, args, sel, r) = match &n.e {
-            E::App { name, args, sel, r, .. } => (*name, args, sel, r.get()),
+        let (name, args, r) = match &n.e {
+            E::App { name, args, r, .. } => (*name, args, r.get()),
             _ => return Ok(None),
         };
         let mut res: Expansion = None;
@@ -930,7 +930,7 @@ impl Evaluator {
             },
             Res::Def(d) => {
                 let dd = d.over.get().unwrap_or(d);
-                if dd.builtin.get().is_some() && sel.is_none() {
+                if dd.builtin.get().is_some() {
                     // a builtin operator has no body to expand: do not build thunks for its arguments
                     return Ok(None);
                 }
@@ -963,9 +963,6 @@ impl Evaluator {
             }
             Res::None => return self.fail(format!("Internal error: unresolved identifier {}", name), n),
         }
-        if let (Some(x), Some(sel)) = (&res, sel) {
-            res = Some(self.select(x.clone(), sel, n)?);
-        }
         Ok(res)
     }
 
@@ -984,37 +981,6 @@ impl Evaluator {
             }
             _ => Ok(None),
         }
-    }
-
-    // Subexpression selectors: Op!1, Op!<<, Op!>> ...
-    fn select(&self, res: (N, C), sel: &'static [Sel], n: N) -> R<(N, C)> {
-        let mut body = res.0;
-        for s in sel {
-            let i: i64 = match s {
-                Sel::Sym(x) if &**x == ":" => continue,
-                Sel::Sym(x) if &**x == "<<" => 0,
-                Sel::Sym(x) if &**x == ">>" => 1,
-                Sel::Num(k) => k - 1,
-                _ => -1,
-            };
-            let kid: Option<N> = match &body.e {
-                E::Op(_, a) => a.get(i.max(0) as usize).filter(|_| i >= 0),
-                E::App { args, .. } | E::FnApp { args, .. } => args.get(i.max(0) as usize).filter(|_| i >= 0),
-                E::Quant { body: b, .. } | E::Choose { body: b, .. } | E::Lambda { body: b, .. } | E::Let { body: b, .. } | E::FnDef { body: b, .. } | E::TQuant { body: b, .. } => {
-                    if i == 0 {
-                        Some(&**b)
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            };
-            match kid {
-                Some(k) => body = k,
-                None => return self.fail("Unsupported subexpression selector".to_string(), n),
-            }
-        }
-        Ok((body, res.1))
     }
 
     pub fn call_builtin(&self, bi: &'static Builtin, args: &[Value]) -> R<Value> {
@@ -1196,16 +1162,10 @@ impl Evaluator {
 
     #[inline]
     pub fn eval_app(&self, n: N, ctx: &C) -> R<Value> {
-        let (name, args, sel, r) = match &n.e {
-            E::App { name, args, sel, r, .. } => (*name, &args[..], sel, r.get()),
+        let (name, args, r) = match &n.e {
+            E::App { name, args, r, .. } => (*name, &args[..], r.get()),
             _ => unreachable!(),
         };
-        if sel.is_some() {
-            return match self.expand_app(n, ctx)? {
-                Some((b, c)) => self.eval(b, &c),
-                None => self.fail("Unsupported subexpression selector".into(), n),
-            };
-        }
         match r {
             Res::Local => {
                 let b = match self.lookup(ctx, name)? {
@@ -1479,7 +1439,7 @@ impl Evaluator {
     #[inline(always)]
     pub(crate) fn eval_inner(&self, n: N, ctx: &C) -> R<Value> {
         match &n.e {
-            E::App { r, name, sel, .. } => {
+            E::App { r, name, .. } => {
                 // The most frequent leaves, without the general application path: a state variable or a
                 // constant outside any instance context, and a local identifier bound to a plain value.
                 match r.get() {
@@ -1513,7 +1473,7 @@ impl Evaluator {
                                     if matches!(v, Value::Int(_) | Value::Bool(_) | Value::Str(_) | Value::Model(_) | Value::Tuple(_) | Value::Record(_) | Value::Fcn(_) | Value::Set(_)) {
                                         return Ok(v.clone());
                                     }
-                                    if let (Value::Thunk(lz), None) = (v, sel) {
+                                    if let Value::Thunk(lz) = v {
                                         // a delayed argument: force it here (as eval_app would after a second lookup)
                                         let v = self.force(lz)?;
                                         return match &v {
@@ -1543,7 +1503,7 @@ impl Evaluator {
     fn eval_app_forced(&self, n: N, ctx: &C) -> R<Value> {
         let v = match &n.e {
             // an application of a definition (user-defined or builtin): no need to look at the other cases
-            E::App { args, sel: None, r, .. } => match r.get() {
+            E::App { args, r, .. } => match r.get() {
                 Res::Def(d) => self.apply_def(d, n, args, ctx)?,
                 _ => self.eval_app(n, ctx)?,
             },
@@ -1993,7 +1953,7 @@ impl Evaluator {
         let tf = f.tf.get();
         if if tf >= 0 { tf == 1 } else { crate::modules::tail_fn(f) } {
             self.eval_lazy(f, ctx)
-        } else if let E::App { name, args, sel, r, .. } = &f.e {
+        } else if let E::App { name, args, r, .. } = &f.e {
             // An operator parameter or bound identifier: TLC forces its lazy value in keep-lazy mode too, so
             // `Op(f, x) == f[x]` applied to a function definition computes one point, not the whole function.
             if let Res::Decl(d) = r.get() {
@@ -2013,7 +1973,7 @@ impl Evaluator {
                     }
                 }
             }
-            if args.is_empty() && sel.is_none() && matches!(r.get(), Res::Local) {
+            if args.is_empty() && matches!(r.get(), Res::Local) {
                 match self.lookup(ctx, *name)? {
                     Looked::Val(Value::Thunk(lz)) => return self.force_lazy(&lz),
                     Looked::Val(v) if matches!(v, Value::Tuple(_) | Value::Record(_) | Value::Fcn(_) | Value::LazyFcn(_)) => return Ok(v),
@@ -2310,7 +2270,7 @@ impl Evaluator {
 
     fn except_update(&self, f: Value, path: &[Value], i: usize, val_node: N, ctx: &C, n: N) -> R<Value> {
         self.except_with(f, path, i, &mut |old: Value| -> R<Value> {
-            if matches!(val_node.e, E::Num(_) | E::Bool(_) | E::Str(..)) || matches!(&val_node.e, E::App { args, sel: None, .. } if args.is_empty()) {
+            if matches!(val_node.e, E::Num(_) | E::Bool(_) | E::Str(..)) || matches!(&val_node.e, E::App { args, .. } if args.is_empty()) {
                 // a literal or a name: `@` cannot occur in it, so it needs no binding
                 return self.eval(val_node, ctx);
             }
@@ -2518,7 +2478,7 @@ impl Evaluator {
                 continue;
             }
             let (name, r) = match &e.e {
-                E::App { name, args, sel, r, .. } if args.is_empty() && sel.is_none() => (*name, r.get()),
+                E::App { name, args, r, .. } if args.is_empty() => (*name, r.get()),
                 _ => return Ok(-1),
             };
             match r {
@@ -2601,7 +2561,7 @@ impl Evaluator {
                     ctx = self.bind_let(defs, &ctx);
                     lhs = body;
                 }
-                E::App { name, args, r, sel, .. } if args.is_empty() => match r.get() {
+                E::App { name, args, r, .. } if args.is_empty() => match r.get() {
                     Res::Local => match self.lookup(&ctx, *name)? {
                         Looked::Val(Value::Thunk(lz)) => {
                             lhs = lz.e;
@@ -2615,7 +2575,7 @@ impl Evaluator {
                         }
                         _ => return Ok(-1),
                     },
-                    Res::Def(_) if sel.is_none() => match self.expand_app(lhs, &ctx)? {
+                    Res::Def(_) => match self.expand_app(lhs, &ctx)? {
                         // a definition whose body is a primed variable (a == x')
                         None => return Ok(-1),
                         Some((b, c)) => {
@@ -2961,7 +2921,7 @@ impl Evaluator {
             }
             return go(self, items, 0, ctx, k);
         }
-        if let E::App { args, sel: None, r, .. } = &e.e {
+        if let E::App { args, r, .. } = &e.e {
             // a name for a tuple of variables (UNCHANGED vars): straight to the tuple
             if let (Res::Def(d), true) = (r.get(), args.is_empty()) {
                 let d = d.over.get().unwrap_or(d);

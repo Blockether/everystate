@@ -918,3 +918,36 @@ Transition (:224-296), skipped entirely for the stuttering edge unless `stutteri
 
 Plain `-dump file` (tlc2/util/StateWriter.java:20-60): for every initial state and every unseen
 successor, `State <n>:` newline, the state text, newline; `n` starts at 1.
+
+## 12. Labels and subexpression selectors (tla2sany/semantic/Generator.java `selectorToNode`, :622-2082)
+
+SANY resolves these, so TLC never sees them.
+
+- A general identifier is a list of parts separated by `!`. The name is extended part by part (`A`, `A!B`, ...)
+  until it is a symbol (:777); the name of an instance is one, and resolution goes on from it.
+- After an operator or a label, a name is a label of it (`getLabel`, :1064): the labels of an operator are those
+  in its body that are not inside another label or inside a LET definition. The label's parameters are added to
+  the parameters of the result, its arguments to the arguments (:1089-1113).
+- After `!:` or an operand selector, a name is a definition of the LET expression that was reached; labels in
+  front of the LET are skipped (:1549-1562). `!:` is legal only after a name, and either before a name or at the
+  very end after an operator name (:1130-1139).
+- Operand selectors (`ArgNum`, :589-620): `!n` is operand n, `!<<` the first operand, `!>>` the second of exactly
+  two. Labels are transparent to them (:1530-1533). The operands are: of a LET, its body (:1148-1160); of an
+  application, its arguments; of a record constructor or set of records, the field values; of `r.f`, `r` and the
+  string `"f"`; of `f[a, b]`, `f` and `<<a, b>>`; of CASE, `!i!j` with j = 1 the guard and 2 the result
+  (:1205-1248); of EXCEPT only `!1` (the rest is refused because of `@`, :1250-1294); of `[A]_v` and `<<A>>_v`,
+  `A` and `v`; of `WF_v(A)`, `v` and `A`; of a junction list, its items (a list with one item has one operand);
+  `a /\ b /\ c` is `(a /\ b) /\ c`.
+- A construct that binds identifiers (quantifiers, CHOOSE, set and function constructors, LAMBDA): `!(a, b)`
+  goes to the body with the identifiers bound to the arguments, `!@` does the same without arguments (the result
+  is an operator), and `!n` is the n-th bound set (:1320-1387, LAMBDA :1469-1509).
+- The result is `LAMBDA params : subexpression` applied to all the arguments in order (:2006-2080), or that
+  operator itself where an operator argument is expected (:2033), in which case no part may have arguments (:708).
+- A label must list exactly the identifiers bound between it and the enclosing operator or label
+  (`Label lab must contain formal parameter` :7084, `Illegal parameter` :6911), and label names are unique among
+  the labels of one operator (`Duplicate label` :6942).
+- everystate (`modules.rs`, `sub_def`) reports an error for: a selector on an operator defined in a LET or in a
+  standard module, the left operand of an infix `/\` or `\/` chain of three or more (kept as one node), the
+  tuple of `f[a, b]`, the body of a recursive function definition, a label of an ASSUME/PROVE theorem (such a
+  theorem is not a definition here), and an operand of a reference that is itself a
+  selector without arguments.

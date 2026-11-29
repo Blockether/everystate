@@ -24,12 +24,8 @@ COUNT   UnicodeStringFingerprint.cfg
 KIND    UserModuleOverride.cfg
 KIND    ValueSemanticsAssume.cfg
 COUNT   examples/SpanningTree/SpanTreeRandom.cfg
-KIND    suite/test206.cfg
-KIND    suite/test209.cfg
 KIND    suite/test212.cfg
 KIND    suite/test213.cfg
 KIND    suite/test214.cfg
 KIND    suite/test217.cfg
-KIND    suite/test219.cfg
-KIND    suite/test219a.cfg
 PASS|TIMEOUT pcal/Detlefs.cfg
