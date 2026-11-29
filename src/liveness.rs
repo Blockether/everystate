@@ -115,8 +115,10 @@ pub struct Liveness<'a, 'b> {
     e_to: Vec<u32>,
     e_act: Vec<i32>,
     e_state: Option<Vec<Option<StateRef>>>,
-    state_cache: HashMap<usize, Vec<u8>>,
-    edge_cache: HashMap<usize, Vec<u8>>,
+    /// values of the state-level and the action-level atoms, by atom id, then by state or edge number:
+    /// 0 = not evaluated, 1 = false, 2 = true; an atom never evaluated has an empty table
+    state_cache: Vec<Vec<u8>>,
+    edge_cache: Vec<Vec<u8>>,
     groups: Option<Vec<Group>>,
     pub tautology: bool,
 }
@@ -134,8 +136,8 @@ impl<'a, 'b> Liveness<'a, 'b> {
             e_to: vec![],
             e_act: vec![],
             e_state: None,
-            state_cache: HashMap::new(),
-            edge_cache: HashMap::new(),
+            state_cache: vec![],
+            edge_cache: vec![],
             groups: None,
             tautology: false,
         }
@@ -474,10 +476,12 @@ impl<'a, 'b> Liveness<'a, 'b> {
         }
         // what earlier checks evaluated stays valid: a state or an edge keeps its number
         let e_count = self.e_to.len();
-        for v in self.state_cache.values_mut() {
+        self.state_cache.resize(self.atoms.len(), vec![]);
+        self.edge_cache.resize(self.atoms.len(), vec![]);
+        for v in self.state_cache.iter_mut().filter(|v| !v.is_empty()) {
             v.resize(s_count, 0);
         }
-        for v in self.edge_cache.values_mut() {
+        for v in self.edge_cache.iter_mut().filter(|v| !v.is_empty()) {
             v.resize(e_count, 0);
         }
     }
@@ -531,21 +535,25 @@ impl<'a, 'b> Liveness<'a, 'b> {
             LE::Atom { id, lvl } => {
                 let c = self.checker;
                 if *lvl <= 1 {
-                    let n = self.s;
-                    let hit = self.state_cache.entry(*id).or_insert_with(|| vec![0; n])[s];
+                    if self.state_cache[*id].is_empty() {
+                        self.state_cache[*id] = vec![0; self.s];
+                    }
+                    let hit = self.state_cache[*id][s];
                     if hit != 0 {
                         return Ok(hit == 2);
                     }
                     let v = self.eval_atom(*id, &c.states[s], None)?;
-                    self.state_cache.get_mut(id).unwrap()[s] = if v { 2 } else { 1 };
+                    self.state_cache[*id][s] = if v { 2 } else { 1 };
                     return Ok(v);
                 }
                 if e < 0 {
                     return config_err("TLC cannot handle a temporal formula with an action in a state-level position.".into());
                 }
                 let e = e as usize;
-                let n = self.e_to.len();
-                let hit = self.edge_cache.entry(*id).or_insert_with(|| vec![0; n])[e];
+                if self.edge_cache[*id].is_empty() {
+                    self.edge_cache[*id] = vec![0; self.e_to.len()];
+                }
+                let hit = self.edge_cache[*id][e];
                 if hit != 0 {
                     return Ok(hit == 2);
                 }
@@ -554,7 +562,7 @@ impl<'a, 'b> Liveness<'a, 'b> {
                     None => c.states[self.e_to[e] as usize].clone(),
                 };
                 let v = self.eval_atom(*id, &c.states[s], Some(&next))?;
-                self.edge_cache.get_mut(id).unwrap()[e] = if v { 2 } else { 1 };
+                self.edge_cache[*id][e] = if v { 2 } else { 1 };
                 Ok(v)
             }
             _ => err("error", "temporal operator in evalLE".into()),
@@ -804,11 +812,13 @@ impl<'a, 'b> Liveness<'a, 'b> {
         let p_count = tb.parts.len();
         let s_count = self.s;
         // product nodes: reachable (state, particle) pairs
+        // a table when it is small next to the graph, a map for a large tableau
+        let dense = p_count <= 8;
+        let mut node_tab: Vec<u32> = if dense { vec![u32::MAX; s_count * p_count] } else { vec![] };
         let mut node_id: HashMap<u64, u32> = HashMap::new();
         let mut n_state: Vec<u32> = vec![];
         let mut n_part: Vec<u32> = vec![];
-        let mut adj: Vec<Vec<u32>> = vec![];
-        let mut adj_edge: Vec<Vec<u32>> = vec![];
+        let mut adj = Adj::default();
         let mut cons_cache: Vec<u8> = vec![0; s_count * p_count];
         macro_rules! cons {
             ($s:expr, $p:expr) => {{
@@ -828,18 +838,20 @@ impl<'a, 'b> Liveness<'a, 'b> {
         }
         macro_rules! get_node {
             ($s:expr, $p:expr) => {{
-                let k = ($s * p_count + $p) as u64;
-                match node_id.get(&k) {
-                    Some(id) => *id,
-                    None => {
-                        let id = n_state.len() as u32;
-                        node_id.insert(k, id);
-                        n_state.push($s as u32);
-                        n_part.push($p as u32);
-                        adj.push(vec![]);
-                        adj_edge.push(vec![]);
-                        id
+                let k = $s * p_count + $p;
+                let known = if dense { node_tab[k] } else { node_id.get(&(k as u64)).copied().unwrap_or(u32::MAX) };
+                if known != u32::MAX {
+                    known
+                } else {
+                    let id = n_state.len() as u32;
+                    if dense {
+                        node_tab[k] = id;
+                    } else {
+                        node_id.insert(k as u64, id);
                     }
+                    n_state.push($s as u32);
+                    n_part.push($p as u32);
+                    id
                 }
             }};
         }
@@ -857,6 +869,7 @@ impl<'a, 'b> Liveness<'a, 'b> {
         let mut n = 0;
         while n < n_state.len() {
             let (s, p) = (n_state[n] as usize, n_part[n] as usize);
+            adj.start.push(adj.to.len());
             for e in self.e_start[s]..self.e_start[s + 1] {
                 let t = self.e_to[e as usize] as usize;
                 if t >= s_count {
@@ -867,12 +880,15 @@ impl<'a, 'b> Liveness<'a, 'b> {
                         continue;
                     }
                     let id = get_node!(t, q);
-                    adj[n].push(id);
-                    adj_edge[n].push(e);
+                    adj.to.push(id);
+                    adj.edge.push(e);
                 }
             }
             n += 1;
         }
+        adj.start.push(adj.to.len());
+        drop(node_tab);
+        drop(node_id);
         let n_count = n_state.len();
         // group PEMs by their EA constraints
         let mut by_ea: Vec<(String, Vec<usize>)> = vec![];
@@ -911,9 +927,9 @@ impl<'a, 'b> Liveness<'a, 'b> {
                     let n = nn as usize;
                     let mut j = *call_j.last().unwrap();
                     let mut pushed = false;
-                    while j < adj[n].len() {
-                        let w = adj[n][j] as usize;
-                        if !self.edge_ok(ea, &n_state, &adj_edge, n, j)? {
+                    while j < adj.len(n) {
+                        let w = adj.to(n, j) as usize;
+                        if !self.edge_ok(ea, &n_state, &adj, n, j)? {
                             j += 1;
                             continue;
                         }
@@ -955,7 +971,7 @@ impl<'a, 'b> Liveness<'a, 'b> {
                                 break;
                             }
                         }
-                        let g = Graph { comp: &comp, cid: ncomp, n_state: &n_state, n_part: &n_part, adj: &adj, adj_edge: &adj_edge, init_nodes: &init_nodes, ea };
+                        let g = Graph { comp: &comp, cid: ncomp, n_state: &n_state, n_part: &n_part, adj: &adj, init_nodes: &init_nodes, ea };
                         let r = self.check_component(&members, pems, pem_ids, &tb, &g)?;
                         ncomp += 1;
                         if r.is_some() {
@@ -968,9 +984,9 @@ impl<'a, 'b> Liveness<'a, 'b> {
         Ok(None)
     }
 
-    fn edge_ok(&mut self, ea: &[L], n_state: &[u32], adj_edge: &[Vec<u32>], n: usize, j: usize) -> R<bool> {
+    fn edge_ok(&mut self, ea: &[L], n_state: &[u32], adj: &Adj, n: usize, j: usize) -> R<bool> {
         for x in ea {
-            if !self.eval_le(x, n_state[n] as usize, adj_edge[n][j] as i64)? {
+            if !self.eval_le(x, n_state[n] as usize, adj.edge(n, j) as i64)? {
                 return Ok(false);
             }
         }
@@ -982,8 +998,8 @@ impl<'a, 'b> Liveness<'a, 'b> {
         let mut has_edge = false;
         'outer: for &n in members {
             let n = n as usize;
-            for j in 0..g.adj[n].len() {
-                if g.comp[g.adj[n][j] as usize] == g.cid && self.edge_ok(g.ea, g.n_state, g.adj_edge, n, j)? {
+            for j in 0..g.adj.len(n) {
+                if g.comp[g.adj.to(n, j) as usize] == g.cid && self.edge_ok(g.ea, g.n_state, g.adj, n, j)? {
                     has_edge = true;
                     break 'outer;
                 }
@@ -1035,10 +1051,10 @@ impl<'a, 'b> Liveness<'a, 'b> {
                 let mut found: Option<(u32, i64)> = None;
                 'find: for &n in members {
                     let nu = n as usize;
-                    for j in 0..g.adj[nu].len() {
-                        if g.comp[g.adj[nu][j] as usize] == g.cid
-                            && self.edge_ok(g.ea, g.n_state, g.adj_edge, nu, j)?
-                            && self.eval_le(x, g.n_state[nu] as usize, g.adj_edge[nu][j] as i64)?
+                    for j in 0..g.adj.len(nu) {
+                        if g.comp[g.adj.to(nu, j) as usize] == g.cid
+                            && self.edge_ok(g.ea, g.n_state, g.adj, nu, j)?
+                            && self.eval_le(x, g.n_state[nu] as usize, g.adj.edge(nu, j) as i64)?
                         {
                             found = Some((n, j as i64));
                             break 'find;
@@ -1078,14 +1094,14 @@ impl<'a, 'b> Liveness<'a, 'b> {
             // paths of length >= 1: seed with successors
             for &f in from {
                 let fu = f as usize;
-                for j in 0..g.adj[fu].len() {
-                    let w = g.adj[fu][j] as usize;
-                    if inside && (g.comp[w] != g.cid || !self.edge_ok(g.ea, g.n_state, g.adj_edge, fu, j)?) {
+                for j in 0..g.adj.len(fu) {
+                    let w = g.adj.to(fu, j) as usize;
+                    if inside && (g.comp[w] != g.cid || !self.edge_ok(g.ea, g.n_state, g.adj, fu, j)?) {
                         continue;
                     }
                     if prev[w] == -2 {
                         prev[w] = -3 - f as i64;
-                        prev_e[w] = g.adj_edge[fu][j] as i64;
+                        prev_e[w] = g.adj.edge(fu, j) as i64;
                         q.push(w as u32);
                     }
                 }
@@ -1117,14 +1133,14 @@ impl<'a, 'b> Liveness<'a, 'b> {
                 return Ok(Some((nodes, edges)));
             }
             let nu = n as usize;
-            for j in 0..g.adj[nu].len() {
-                let w = g.adj[nu][j] as usize;
-                if inside && (g.comp[w] != g.cid || !self.edge_ok(g.ea, g.n_state, g.adj_edge, nu, j)?) {
+            for j in 0..g.adj.len(nu) {
+                let w = g.adj.to(nu, j) as usize;
+                if inside && (g.comp[w] != g.cid || !self.edge_ok(g.ea, g.n_state, g.adj, nu, j)?) {
                     continue;
                 }
                 if prev[w] == -2 {
                     prev[w] = n as i64;
-                    prev_e[w] = g.adj_edge[nu][j] as i64;
+                    prev_e[w] = g.adj.edge(nu, j) as i64;
                     q.push(w as u32);
                 }
             }
@@ -1157,9 +1173,9 @@ impl<'a, 'b> Liveness<'a, 'b> {
                 cur = tn;
             }
             if te >= 0 {
-                let w = g.adj[cur as usize][te as usize];
+                let w = g.adj.to(cur as usize, te as usize);
                 cyc_nodes.push(w);
-                cyc_edges.push(g.adj_edge[cur as usize][te as usize]);
+                cyc_edges.push(g.adj.edge(cur as usize, te as usize));
                 cur = w;
             }
         }
@@ -1218,13 +1234,35 @@ impl<'a, 'b> Liveness<'a, 'b> {
     }
 }
 
+/// The edges of the product graph: those of node `n` are `start[n]..start[n + 1]` in `to` (the node
+/// reached) and `edge` (the edge of the state graph it comes from).
+#[derive(Default)]
+struct Adj {
+    start: Vec<usize>,
+    to: Vec<u32>,
+    edge: Vec<u32>,
+}
+impl Adj {
+    #[inline]
+    fn len(&self, n: usize) -> usize {
+        self.start[n + 1] - self.start[n]
+    }
+    #[inline]
+    fn to(&self, n: usize, j: usize) -> u32 {
+        self.to[self.start[n] + j]
+    }
+    #[inline]
+    fn edge(&self, n: usize, j: usize) -> u32 {
+        self.edge[self.start[n] + j]
+    }
+}
+
 struct Graph<'g> {
     comp: &'g [i32],
     cid: i32,
     n_state: &'g [u32],
     n_part: &'g [u32],
-    adj: &'g [Vec<u32>],
-    adj_edge: &'g [Vec<u32>],
+    adj: &'g Adj,
     init_nodes: &'g [u32],
     ea: &'g [L],
 }
@@ -1415,8 +1453,8 @@ struct Kept {
     e_to: Vec<u32>,
     e_act: Vec<i32>,
     e_state: Option<Vec<Option<StateRef>>>,
-    state_cache: HashMap<usize, Vec<u8>>,
-    edge_cache: HashMap<usize, Vec<u8>>,
+    state_cache: Vec<Vec<u8>>,
+    edge_cache: Vec<Vec<u8>>,
 }
 
 impl PreparedLiveness {
@@ -1487,3 +1525,4 @@ impl PreparedLiveness {
         found
     }
 }
+
