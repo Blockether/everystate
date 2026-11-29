@@ -67,7 +67,7 @@ function run(part, engine, w, dir, cfg, spec, i, extra = []) {
   let r; try { r = JSON.parse(p.stdout); } catch { r = { wall: 0, rss: 0, rc: -1, out: p.stderr ?? '' }; }
   const num = re => { const m = [...r.out.matchAll(re)]; return m.length ? Number(m.at(-1)[1]) : null; };
   const rec = { key, part, engine, workers: w, model: path.basename(cfg, '.cfg'), wall: r.wall, rss: r.rss, rc: r.rc, distinct: num(/(\d+) distinct states found/g), generated: num(/(\d+) states generated/g),
-    kind: r.rc === null ? 'timeout' : engine === 'tlc-rs' ? ({ Ok: 'success', InvariantViolation: 'safety failure', Deadlock: 'deadlock failure', Timeout: 'timeout' }[/status: (\w+)/.exec(r.out)?.[1]] ?? 'error')
+    kind: r.rc === null ? 'timeout' : engine === 'tlc-rs' ? ({ Ok: 'success', InvariantViolation: 'safety failure', Deadlock: 'deadlock failure', Timeout: 'timeout', UnsupportedFeature: 'unsupported' }[/status: (\w+)/.exec(r.out)?.[1]] ?? 'error')
       : ({ 0: 'success', 10: 'assumption failure', 11: 'deadlock failure', 12: 'safety failure', 13: 'liveness failure' }[r.rc] ?? 'error') };
   fs.appendFileSync(OUT, JSON.stringify(rec) + '\n'); done.set(key, rec);
   process.stderr.write(`${part} ${rec.model} ${engine} w${w} #${i}: ${rec.wall.toFixed(2)}s ${rec.rss.toFixed(0)}MB distinct=${rec.distinct} ${rec.kind}\n`);

@@ -237,26 +237,30 @@ Real TLC is the reference (details in [CONFORMANCE.md](CONFORMANCE.md)):
 
 ## Speed
 
-Wall-clock seconds for the whole process on a 4-core Linux machine, median of 3, against Java TLC
-and [tla-ts](https://github.com/aidenybai/tla-ts) 0.0.10 (run by Node). The first three models are
-tla-ts's own benchmarks. All three checkers report the same state counts.
+Wall-clock seconds for the whole process on a 4-core Linux machine, median of 3, against
+[tlc-rs](https://github.com/polvi/tlc-rs) (a Rust port of TLC's safety checking),
+[tla-ts](https://github.com/aidenybai/tla-ts) 0.0.10 (run by Node) and Java TLC. The first three
+models are tla-ts's own benchmarks. A dash means the checker does not support the model or the worker
+option. Every checker that completes a model reports the same state counts.
 
-| Model | Distinct states | everystate | tla-ts | TLC |
-|---|---:|---:|---:|---:|
-| Commit | 282,251 | 3.49 | 5.83 | 6.69 |
-| Philosophers | 128,889 | 0.79 | 1.75 | 2.01 |
-| Queue | 44,044 | 0.08 | 0.52 | 0.89 |
-| Paxos | 1,207 | 0.72 | 4.31 | 1.81 |
-| MCBakery | 655,200 | 7.29 | 16.34 | 10.65 |
-| MCLamportMutex | 724,274 | 10.48 | 21.57 | 14.18 |
-| MCbtree | 374,727 | 10.43 | 13.41 | 30.75 |
-| MCLamportMutex, 4 workers | 724,274 | 3.28 | 20.87 | 9.08 |
-| MCbtree, 4 workers | 374,727 | 3.88 | 14.30 | 11.71 |
-| 122 tlaplus/Examples models | | 43.1 | 151.1 | 179.6 |
+| Model | Distinct states | everystate | tlc-rs | tla-ts | TLC |
+|---|---:|---:|---:|---:|---:|
+| Commit | 282,251 | 4.14 | 13.44 | 6.76 | 7.20 |
+| Philosophers | 128,889 | 0.83 | 3.64 | 2.12 | 2.33 |
+| Queue | 44,044 | 0.08 | 0.27 | 0.55 | 0.94 |
+| Paxos | 1,207 | 0.95 | - | 6.47 | 2.25 |
+| MCBakery | 655,200 | 8.29 | - | 20.86 | 13.26 |
+| MCLamportMutex | 724,274 | 13.78 | 41.26 | 27.80 | 17.31 |
+| MCbtree | 374,727 | 12.47 | - | 17.95 | 34.86 |
+| MCLamportMutex, 4 workers | 724,274 | 3.66 | - | 25.15 | 10.70 |
+| MCbtree, 4 workers | 374,727 | 4.34 | - | 17.43 | 12.78 |
+| 122 tlaplus/Examples models: total seconds | | 46.8 | - | 180.1 | 203.3 |
+| 122 tlaplus/Examples models: correct | | 122 | 39 | 116 | 122 |
 
-With one worker everystate is 1.3x to 6.7x faster than tla-ts and 1.2x to 11.6x faster than TLC on
-the 14 models that run long enough to measure, and uses less memory than TLC on all of them. All 15
-models, four-worker results, memory and the method are in [BENCHMARK.md](BENCHMARK.md).
+With one worker everystate is the fastest of the four on every model that runs long enough to measure:
+3.0x to 11.4x faster than tlc-rs, 1.4x to 6.8x faster than tla-ts and 1.2x to 11.3x faster than TLC.
+tlc-rs uses the least memory on the models it supports. All 15 models, four-worker results, memory and
+the method are in [BENCHMARK.md](BENCHMARK.md).
 
 ## Not supported
 
