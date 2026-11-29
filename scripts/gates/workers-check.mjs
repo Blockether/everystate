@@ -2,7 +2,7 @@
 // `-json` result line must be identical (verdict, violated property, message, generated / distinct
 // state counts, queue, depth and the complete counterexample trace).
 //
-// usage: node scripts/workers-check.mjs EXAMPLES_DIR [--workers 4] [--eager] [--chunk N] [--repeat 1]
+// usage: node scripts/gates/workers-check.mjs EXAMPLES_DIR [--workers 4] [--eager] [--chunk N] [--repeat 1]
 //          [--max-runtime SEC] [--timeout SEC] [--filter STR] [--jobs 2] [--dump]
 //
 //   --eager    start the workers at the first level and search every level in parallel, however small
@@ -21,7 +21,7 @@ const maxRuntime = Number(opt('--max-runtime', 5)), timeout = Number(opt('--time
 const filter = opt('--filter', ''), jobs = Number(opt('--jobs', 2));
 const workers = opt('--workers', '4'), repeat = Number(opt('--repeat', 1));
 const eager = args.includes('--eager'), chunk = opt('--chunk', ''), dump = args.includes('--dump');
-const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../target/release/everystate');
+const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../../target/release/everystate');
 const secs = r => r === 'unknown' ? 1e9 : r.split(':').reduce((a, x) => a * 60 + Number(x), 0);
 const cases = [];
 for (const d of fs.readdirSync(path.join(root, 'specifications'))) {

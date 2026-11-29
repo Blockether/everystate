@@ -3,7 +3,7 @@
 Earlier measurements and the notes written while the engine was made faster, moved here unchanged from
 `BENCHMARK.md` (which now holds only the current figures). Each section describes the code as it was on
 its date. Three things named below no longer exist: the `EVERYSTATE_ENGINE=classic` switch, the step-cache
-estimator (`EVERYSTATE_CACHE_STATS`, `src/stepstats.rs`, `scripts/cache-stats.mjs`), both removed after
+estimator (`EVERYSTATE_CACHE_STATS`, `src/stepstats.rs`, `scripts/bench/cache-stats.mjs`), both removed after
 0.4.2, and the TypeScript engine (in the git history at commit `e8c67ce`). The raw runs behind the tables
 are in `bench/history/`. "Feynman" is [leostera/feynman](https://github.com/leostera/feynman).
 
@@ -76,7 +76,7 @@ separate fourth run through `getrusage(RUSAGE_CHILDREN)`.
 
 ```
 npm run build                            # cargo build --release && wasm/build.sh
-node scripts/bench.mjs --runs 3          # prints the table; progress and raw times go to stderr
+node scripts/bench/bench.mjs --runs 3          # prints the table; progress and raw times go to stderr
 ```
 
 Per model `bench.mjs` runs, with `cwd = refs/Examples` for the first two:
@@ -177,17 +177,17 @@ Real TLC is the arbiter. Everything below was run with the final binary unless n
 
 | check | command | result |
 |---|---|---|
-| tlaplus/Examples manifest, runtime <= 5 s | `EVERYSTATE_CMD=target/release/everystate node scripts/conformance.mjs . --max-runtime 5 --timeout 120` from the Examples checkout | **122 / 122** |
+| tlaplus/Examples manifest, runtime <= 5 s | `EVERYSTATE_CMD=target/release/everystate node scripts/gates/conformance.mjs . --max-runtime 5 --timeout 120` from the Examples checkout | **122 / 122** |
 | the same, runtime <= 60 s (incl. liveness) | `... --max-runtime 60 --timeout 600` | 161 / 161 (run before the last change of the performance pass, the bound on the permutation memo) |
-| TLC `test-model` against live `tla2tools.jar` | `EVERYSTATE_CMD=target/release/everystate node scripts/diff-tlc.mjs <test-model>` | **384 / 414**, 4 skipped because TLC itself times out, 26 mismatches (below) |
-| pstack statechart corpus through the Java shim | `EVERYSTATE_JAVA_CMD="target/release/everystate java" node scripts/statechart-corpus.mjs <scripts>` | **33 / 33** byte-identical |
+| TLC `test-model` against live `tla2tools.jar` | `EVERYSTATE_CMD=target/release/everystate node scripts/gates/diff-tlc.mjs <test-model>` | **384 / 414**, 4 skipped because TLC itself times out, 26 mismatches (below) |
+| pstack statechart corpus through the Java shim | `EVERYSTATE_JAVA_CMD="target/release/everystate java" node scripts/gates/statechart-corpus.mjs <scripts>` | **33 / 33** byte-identical |
 | pretty-printer, 337 cases produced by Java | `node --experimental-strip-types --test test/pprint.test.ts` | all pass |
 | community-module fixtures and upstream tests | `node test/community.mjs` | 21 / 21 |
 | WebAssembly API (the six cases of `test/check.test.ts`) | `node --experimental-strip-types --test test/wasm.test.ts`, `bun test test/wasm.test.ts` | 6 / 6 each |
 
 Notes on these runs:
 
-- `scripts/conformance.mjs` passes `-Dtlc2.tool.impl.Tool.cdot=true` to the engine named by
+- `scripts/gates/conformance.mjs` passes `-Dtlc2.tool.impl.Tool.cdot=true` to the engine named by
   `EVERYSTATE_CMD`, as the Examples CI does for TLC on models with action composition: two Examples
   models assert that the property is set.
 - `diff-tlc.mjs`: every TLC result comes from a fresh run of `tla2tools.jar` in this session (60 s
@@ -269,9 +269,9 @@ What changed:
 
 Measured on the 4-core machine above, shared with other jobs (load average 2 to 3 throughout), so the unit
 is CPU time (user + system) of the whole process, median of 5 runs, the builds run in turn within each
-round (`scripts/bench-steps.py`; raw runs in `bench/history/steps-final.json.jsonl`). "before" is commit 31e8065.
+round (`scripts/bench/bench-steps.py`; raw runs in `bench/history/steps-final.json.jsonl`). "before" is commit 31e8065.
 Feynman (commit 80e674b, Bun) was measured on the same machine in the same hour
-(`scripts/feynman-bench.ts`): for the larger models as a whole process, for the corpus configurations
+(`scripts/bench/feynman-bench.ts`): for the larger models as a whole process, for the corpus configurations
 in-process without start-up. Its own state count for LeaseLock is larger than the number of distinct TLA+
 states (142,946 against 122,728); the table divides the TLA+ count by its time.
 
@@ -352,7 +352,7 @@ the instructions; allocation by layout (inline storage for short tuples, records
 anything: per action instance it notes what the evaluation reads (a variable, or one element for `f[k]`,
 `DOMAIN f`, `x \in S`, `BagIn`, bag `(+)`/`(-)`, the `@` of an EXCEPT) and counts how often the same
 (instance, bound values, reads) recurs. It is an upper bound (a value derived from part of a variable is
-assumed to be used only as that variable's new value). `node scripts/cache-stats.mjs` tabulates it:
+assumed to be used only as that variable's new value). `node scripts/bench/cache-stats.mjs` tabulates it:
 
 | models | estimated hit rate |
 |---|---|
@@ -532,7 +532,7 @@ evaluation would).
 Same machine and method as above: CPU seconds of the whole process, median of 5, compiled without the cache
 (`EVERYSTATE_STEP_CACHE=off`) and with it (the default) run in turn, one process at a time, load average 1.0
 (`bench/history/cache-default.json`, `bench/history/examples-over-1s.json`, `bench/history/workers-cache.json`;
-`scripts/bench-steps.py`, `scripts/bench-examples.py`, `scripts/bench-workers-ab.py`).
+`scripts/bench/bench-steps.py`, `scripts/bench/bench-examples.py`, `scripts/bench/bench-workers-ab.py`).
 
 **The five larger models** (CPU seconds, median of 5; peak RSS in MB)
 

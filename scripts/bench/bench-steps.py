@@ -4,7 +4,7 @@ that drift of a shared machine affects every binary alike. Median and minimum of
 
 usage: bench-steps.py --out FILE [--runs 5] [--sets large5,large11,bench12] BIN [BIN ...]
   large5 / large11 need a directory of generated Feynman oracle configurations (FEYNMAN_CFG, as written by
-  scripts/feynman-bench.ts --out DIR, i.e. DIR/cfg); bench12 needs EXAMPLES (tlaplus/Examples).
+  scripts/bench/feynman-bench.ts --out DIR, i.e. DIR/cfg); bench12 needs EXAMPLES (tlaplus/Examples).
 """
 import json, os, re, subprocess, sys, statistics
 

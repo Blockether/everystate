@@ -2,7 +2,7 @@
 // Conformance and benchmark against Feynman (a TypeScript model checker) on the TLA+ oracle models that ship
 // in its repository. Nothing of Feynman's is copied here: the script reads a local clone.
 //
-//   bun scripts/feynman-bench.ts [--runs 3] [--min-states N] [--only Module] [--skip-feynman-timing]
+//   bun scripts/bench/feynman-bench.ts [--runs 3] [--min-states N] [--only Module] [--skip-feynman-timing]
 //                                [--large] [--out DIR] [--json FILE]
 //   env: FEYNMAN (clone root, default /home/user/refs/feynman), EVERYSTATE (binary, default target/release),
 //        EVERYSTATE_ENGINE and any other EVERYSTATE_* variable are passed through to the binary.
@@ -22,7 +22,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const FEY = process.env.FEYNMAN ?? "/home/user/refs/feynman";
-const ES = process.env.EVERYSTATE ?? resolve(import.meta.dir, "../target/release/everystate");
+const ES = process.env.EVERYSTATE ?? resolve(import.meta.dir, "../../target/release/everystate");
 const { values } = parseArgs({
   options: {
     runs: { type: "string", default: "3" },

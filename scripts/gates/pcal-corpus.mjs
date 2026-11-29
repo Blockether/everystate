@@ -4,7 +4,7 @@
 // copied to a scratch directory, translated by both, and the resulting .tla and .cfg, the exit
 // status and the messages are compared.  The Java results are cached.
 //
-// usage: node scripts/pcal-corpus.mjs [--tlaplus DIR] [--examples DIR] [--jar tla2tools.jar]
+// usage: node scripts/gates/pcal-corpus.mjs [--tlaplus DIR] [--examples DIR] [--jar tla2tools.jar]
 //          [--cache DIR] [--filter STR] [--show] [--check N] [--check-timeout SECONDS]
 //   --tlaplus   a checkout of tlaplus/tlaplus (default /home/user/refs/tlaplus)
 //   --examples  a checkout of tlaplus/Examples (default /home/user/refs/Examples)
@@ -34,7 +34,7 @@ const filter = opt('--filter', '');
 const show = args.includes('--show');
 const checkN = Number(opt('--check', '0'));
 const checkTimeout = Number(opt('--check-timeout', '30')) * 1000;
-const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../target/release/everystate');
+const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../../target/release/everystate');
 fs.mkdirSync(cacheDir, { recursive: true });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-pcal-'));
 const javaEnv = { ...process.env };
@@ -128,7 +128,7 @@ function diff(a, b) {
 const text = b64 => (b64 == null ? null : Buffer.from(b64, 'base64').toString('utf8'));
 
 {
-  const dir = path.resolve(opt('--extra', path.resolve(import.meta.dirname, '../test/pcal')));
+  const dir = path.resolve(opt('--extra', path.resolve(import.meta.dirname, '../../test/pcal')));
   if (fs.existsSync(dir)) {
     for (const f of fs.readdirSync(dir).sort()) {
       if (!f.endsWith('.tla')) continue;

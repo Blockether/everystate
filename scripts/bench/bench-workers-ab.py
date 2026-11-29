@@ -4,7 +4,7 @@ five larger Feynman oracle models and (optionally) Examples models, one process 
 appended to OUT.jsonl; a restarted measurement continues from there.
 
 usage: bench-workers-ab.py --out FILE [--runs 3] [--workers 1,4] [--examples cfg:spec,...] BIN [BIN ...]
-  env: FEYNMAN_CFG (the cfg directory written by scripts/feynman-bench.ts), EXAMPLES
+  env: FEYNMAN_CFG (the cfg directory written by scripts/bench/feynman-bench.ts), EXAMPLES
 """
 import json, os, subprocess, sys, statistics, time
 args = sys.argv[1:]

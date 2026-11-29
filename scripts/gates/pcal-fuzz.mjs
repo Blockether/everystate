@@ -3,7 +3,7 @@
 // crash or hang), and, with --java, must agree with `java pcal.trans` on the exit status, the
 // messages and the resulting file.
 //
-// usage: node scripts/pcal-fuzz.mjs [N] [SEED] [--java] [--tlaplus DIR] [--examples DIR] [--jar tla2tools.jar]
+// usage: node scripts/gates/pcal-fuzz.mjs [N] [SEED] [--java] [--tlaplus DIR] [--examples DIR] [--jar tla2tools.jar]
 //   N     mutations per file (default 10)
 //   SEED  of the pseudo-random generator (default 1); a failure is reported with the mutated file
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ const withJava = args.includes('--java');
 const tlaplus = path.resolve(opt('--tlaplus', '/home/user/refs/tlaplus'));
 const examples = path.resolve(opt('--examples', '/home/user/refs/Examples'));
 const jar = path.resolve(opt('--jar', '/home/user/refs/tla2tools.jar'));
-const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../target/release/everystate');
+const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../../target/release/everystate');
 
 const rnd = () => {
   seed = (seed * 1103515245 + 12345) & 0x7fffffff;
@@ -42,7 +42,7 @@ function walk(dir, out = []) {
 }
 const files = [
   ...walk(path.join(tlaplus, 'tlatools/org.lamport.tlatools/test-model/pcal')),
-  ...walk(path.resolve(import.meta.dirname, '../test/pcal')),
+  ...walk(path.resolve(import.meta.dirname, '../../test/pcal')),
   ...walk(path.join(examples, 'specifications')).filter(f => /--algorithm|--fair/.test(fs.readFileSync(f, 'latin1'))),
 ];
 

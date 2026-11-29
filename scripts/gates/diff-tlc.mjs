@@ -1,6 +1,6 @@
 // Differential test: run the reference Java TLC and everystate on every (spec, cfg) pair found under a
 // directory and compare outcome class and state counts.
-// usage: node scripts/diff-tlc.mjs DIR [--jar tla2tools.jar] [--timeout SEC] [--jobs N] [--filter STR] [--cache FILE]
+// usage: node scripts/gates/diff-tlc.mjs DIR [--jar tla2tools.jar] [--timeout SEC] [--jobs N] [--filter STR] [--cache FILE]
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -9,7 +9,7 @@ const root = path.resolve(args[0]);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const jar = opt('--jar', '/home/user/refs/tla2tools.jar'), timeout = Number(opt('--timeout', 60)) * 1000;
 const jobs = Number(opt('--jobs', 3)), filter = opt('--filter', ''), cacheFile = opt('--cache', '');
-const cli = path.resolve(import.meta.dirname, '../src/cli.ts');
+const cli = path.resolve(import.meta.dirname, '../../src/cli.ts');
 const cache = cacheFile && fs.existsSync(cacheFile) ? JSON.parse(fs.readFileSync(cacheFile, 'utf8')) : {};
 const cases = [];
 const walk = d => {
@@ -66,7 +66,7 @@ async function worker() {
       cache[key] = ref;
       if (cacheFile) fs.writeFileSync(cacheFile, JSON.stringify(cache));
     }
-    const alt = process.env.EVERYSTATE_CMD ?? (fs.existsSync(cli) ? undefined : path.resolve(import.meta.dirname, '../target/release/everystate')); // the Rust binary when the TypeScript engine is absent; // alternative engine with the same command line (e.g. the Rust binary)
+    const alt = process.env.EVERYSTATE_CMD ?? (fs.existsSync(cli) ? undefined : path.resolve(import.meta.dirname, '../../target/release/everystate')); // the Rust binary when the TypeScript engine is absent; // alternative engine with the same command line (e.g. the Rust binary)
     const r = alt ? await run(alt, ['-config', path.basename(c.cfg), path.basename(c.spec)], dir)
       : await run(process.execPath, ['--experimental-strip-types', '--no-warnings', '--stack-size=30000', '--max-old-space-size=3000', cli, '-config', path.basename(c.cfg), path.basename(c.spec)], dir);
     const mine = summarise(r);

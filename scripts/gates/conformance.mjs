@@ -1,6 +1,6 @@
 // Runs everystate on the tlaplus/Examples corpus and compares against the results recorded in the
 // official manifest.json files (result kind, distinct states, total states, depth).
-// usage: node scripts/conformance.mjs EXAMPLES_DIR [--max-runtime SEC] [--timeout SEC] [--filter STR] [--jobs N]
+// usage: node scripts/gates/conformance.mjs EXAMPLES_DIR [--max-runtime SEC] [--timeout SEC] [--filter STR] [--jobs N]
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -10,7 +10,7 @@ const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] :
 const maxRuntime = Number(opt('--max-runtime', 30)), timeout = Number(opt('--timeout', 120)) * 1000;
 const filter = opt('--filter', ''), jobs = Number(opt('--jobs', 4));
 const only = opt('--only', ''); // comma-separated result kinds to include, e.g. success,safety failure
-const cli = path.resolve(import.meta.dirname, '../src/cli.ts');
+const cli = path.resolve(import.meta.dirname, '../../src/cli.ts');
 const secs = r => r === 'unknown' ? 1e9 : r.split(':').reduce((a, x) => a * 60 + Number(x), 0);
 const cases = [];
 for (const d of fs.readdirSync(path.join(root, 'specifications'))) {
@@ -32,7 +32,7 @@ async function worker() {
     const c = cases[next++];
     const t0 = Date.now();
     const out = await new Promise(res => {
-      const alt = (process.env.EVERYSTATE_CMD ?? process.env.VERIFY_CMD ?? (fs.existsSync(cli) ? undefined : path.resolve(import.meta.dirname, '../target/release/everystate'))); // the Rust binary when the TypeScript engine is absent; // alternative implementation with the same -json interface (e.g. the Rust port)
+      const alt = (process.env.EVERYSTATE_CMD ?? process.env.VERIFY_CMD ?? (fs.existsSync(cli) ? undefined : path.resolve(import.meta.dirname, '../../target/release/everystate'))); // the Rust binary when the TypeScript engine is absent; // alternative implementation with the same -json interface (e.g. the Rust port)
       // like the Examples CI (tla_utils.py), enable action composition, which TLC keeps behind a Java property
       const p = alt ? spawn(alt, ['-Dtlc2.tool.impl.Tool.cdot=true', '-json', '-config', c.cfg, c.spec], { stdio: ['ignore', 'pipe', 'pipe'] })
         : spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', cli, '-json', '-config', c.cfg, c.spec], { stdio: ['ignore', 'pipe', 'pipe'] });

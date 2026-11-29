@@ -129,7 +129,7 @@ worker; measured peak RSS is between equal and 20 MB higher.
 ```sh
 scripts/fetch-refs.sh                    # Examples, tla-ts, the TLC jar, ... into $EVERYSTATE_REFS (default ./refs)
 cargo build --release
-node scripts/bench-vs.mjs --runs 3 --out /tmp/vs.jsonl   # the three tables against tla-ts and TLC
+node scripts/bench/bench-vs.mjs --runs 3 --out /tmp/vs.jsonl   # the three tables against tla-ts and TLC
 ```
 
 `bench-vs.mjs` appends every run to `--out` and skips runs it finds there, so use a new file for a new
@@ -139,12 +139,12 @@ tables as Markdown at the end.
 For the evaluator comparison, build the binaries to compare and run them in turn:
 
 ```sh
-python3 scripts/bench-steps.py --out /tmp/steps.json --sets bench12 target/release/everystate [OTHER_BINARY ...]
+python3 scripts/bench/bench-steps.py --out /tmp/steps.json --sets bench12 target/release/everystate [OTHER_BINARY ...]
 ```
 
 `bench-steps.py` measures binaries, not settings: to compare settings, pass small wrapper scripts that
 set `EVERYSTATE_EVAL=tree` or `EVERYSTATE_STEP_CACHE=off` and exec the binary. The sets `large5` and
 `large11` and the Feynman column need a local clone of Feynman, which has no licence and is therefore
-neither fetched by `fetch-refs.sh` nor copied here: `bun scripts/feynman-bench.ts --large --out DIR`
+neither fetched by `fetch-refs.sh` nor copied here: `bun scripts/bench/feynman-bench.ts --large --out DIR`
 (with `FEYNMAN=<clone>`) writes the TLA+ configurations to `DIR/cfg` and times both checkers, and
 `FEYNMAN_CFG=DIR/cfg` points `bench-steps.py` at them.

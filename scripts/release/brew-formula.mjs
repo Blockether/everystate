@@ -1,10 +1,10 @@
 // Prints the Homebrew formula for a release.
-// usage: node scripts/brew-formula.mjs <version> <dir with everystate-<platform>-<arch>.tar.gz>
+// usage: node scripts/release/brew-formula.mjs <version> <dir with everystate-<platform>-<arch>.tar.gz>
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 const [version, dir] = process.argv.slice(2);
-if (!version || !dir) { console.error('usage: node scripts/brew-formula.mjs <version> <dir>'); process.exit(1); }
+if (!version || !dir) { console.error('usage: node scripts/release/brew-formula.mjs <version> <dir>'); process.exit(1); }
 const part = name => {
   const file = path.join(dir, `everystate-${name}.tar.gz`);
   const sha = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');

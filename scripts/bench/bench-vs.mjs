@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // everystate against tla-ts (npm, run by Node) and Java TLC: same models, same machine, one process at a time.
 //
-// usage: node scripts/bench-vs.mjs [--runs 3] [--parts single,workers,corpus] [--out bench/vs.jsonl] [--only STR]
+// usage: node scripts/bench/bench-vs.mjs [--runs 3] [--parts single,workers,corpus] [--out bench/vs.jsonl] [--only STR]
 //
 //   single   15 models, 1 worker: median wall seconds and peak RSS of the whole process
 //   workers  the larger of those with 4 workers
@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-const here = path.resolve(import.meta.dirname, '..');
+const here = path.resolve(import.meta.dirname, '../..');
 const env = (n, d) => process.env[n] ?? d;
 const EX = env('EXAMPLES', '/home/user/refs/Examples');
 const TT = env('TLA_TS_BENCH', '/home/user/refs/tla-ts/packages/tla-ts/benchmarks');

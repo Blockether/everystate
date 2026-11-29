@@ -5,7 +5,7 @@
 // /proc/stat; the load average also counts the benchmark's own earlier runs), because a busy machine
 // hides a speedup.
 //
-// usage: node scripts/bench-workers.mjs [--runs 3] [--workers 1,2,4] [--only substring] [--skip tlc]
+// usage: node scripts/bench/bench-workers.mjs [--runs 3] [--workers 1,2,4] [--only substring] [--skip tlc]
 //                                       [--wait-load 1.0] [--timeout 900]
 //   --wait-busy C   before each run, wait (up to 5 minutes) until fewer than C cores are busy
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const here = path.resolve(import.meta.dirname, '..');
+const here = path.resolve(import.meta.dirname, '../..');
 const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
 const TLA2TOOLS = process.env.TLA2TOOLS ?? '/home/user/refs/tla2tools.jar';
 const TLA_LIBRARY = process.env.TLA_LIBRARY ?? '/home/user/refs/tlapm/library:/home/user/refs/CommunityModules/modules';

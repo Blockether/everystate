@@ -3,7 +3,7 @@
 // plain ones with counters, sequences, sets and records) are checked by two everystate builds or engine
 // settings; `-json` output (status, counts, full trace) and text output must be identical.
 //
-// usage: node scripts/fuzz-specs.mjs --a SIDE --b SIDE [--n 200] [--seed 1] [--keep DIR] [--timeout SEC]
+// usage: node scripts/gates/fuzz-specs.mjs --a SIDE --b SIDE [--n 200] [--seed 1] [--keep DIR] [--timeout SEC]
 //   SIDE as in engine-diff.mjs: a binary path, `engine:NAME` or `env:K=V`
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const here = path.resolve(import.meta.dirname, '..');
+const here = path.resolve(import.meta.dirname, '../..');
 const BIN = path.join(here, 'target/release/everystate');
 const side = s => {
   if (!s) throw new Error('--a and --b are required');

@@ -3,7 +3,7 @@
 // is run by both sides, as `-json` (status, counts, the full trace) and as plain text; the outputs must be
 // identical apart from timestamps and durations. Zero differences are allowed.
 //
-// usage: node scripts/engine-diff.mjs --a SIDE --b SIDE [--corpus examples,bench,tlc,dir:PATH,...] [--jobs N]
+// usage: node scripts/gates/engine-diff.mjs --a SIDE --b SIDE [--corpus examples,bench,tlc,dir:PATH,...] [--jobs N]
 //                                     [--timeout SEC] [--max-runtime SEC] [--filter STR] [--env K=V ...]
 //   SIDE    a path to an everystate binary, or `engine:NAME` (this build with EVERYSTATE_ENGINE=NAME),
 //           or `env:K=V` (this build with that variable set)
@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const here = path.resolve(import.meta.dirname, '..');
+const here = path.resolve(import.meta.dirname, '../..');
 const BIN = path.join(here, 'target/release/everystate');
 const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
 const TLC_TESTS = process.env.TLC_TESTS ?? '/home/user/refs/tlaplus/tlatools/org.lamport.tlatools/test-model';
@@ -64,7 +64,7 @@ for (const c of opt('--corpus', 'examples,bench').split(',')) {
       }
     }
   } else if (c === 'bench') {
-    const src = fs.readFileSync(path.join(here, 'scripts/bench.mjs'), 'utf8');
+    const src = fs.readFileSync(path.join(here, 'scripts/bench/bench.mjs'), 'utf8');
     for (const m of src.matchAll(/\['(specifications\/[^']+\.cfg)', '(specifications\/[^']+\.tla)'/g)) cases.push({ cwd: EXAMPLES, cfg: m[1], spec: m[2], flags: [] });
   } else if (c === 'tlc') pairsUnder(TLC_TESTS, []);
   else if (c.startsWith('dir:')) pairsUnder(path.resolve(c.slice(4)), ['-deadlock']);

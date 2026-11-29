@@ -3,7 +3,7 @@
 // exhaustively the script reports whether simulation finds the same violation. Every simulation runs
 // with EVERYSTATE_SIM_REPLAY=1, so each reported trace is replayed against the exhaustive checker's
 // initial states and successor function (a trace that is not a behaviour gives status "replay-failed").
-// usage: node scripts/simulate-check.mjs EXAMPLES_DIR [--max-runtime SEC] [--timeout SEC] [--traces N]
+// usage: node scripts/gates/simulate-check.mjs EXAMPLES_DIR [--max-runtime SEC] [--timeout SEC] [--traces N]
 //          [--depth N] [--seeds N] [--filter STR] [--jobs N] [--list]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] :
 const maxRuntime = Number(opt('--max-runtime', 5)), timeout = Number(opt('--timeout', 120)) * 1000;
 const traces = Number(opt('--traces', 500)), depth = Number(opt('--depth', 100)), seeds = Number(opt('--seeds', 3));
 const filter = opt('--filter', ''), jobs = Number(opt('--jobs', 4));
-const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../target/release/everystate');
+const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../../target/release/everystate');
 const secs = r => r === 'unknown' ? 1e9 : r.split(':').reduce((a, x) => a * 60 + Number(x), 0);
 const cases = [];
 for (const d of fs.readdirSync(path.join(root, 'specifications'))) {

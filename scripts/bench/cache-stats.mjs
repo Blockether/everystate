@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Runs models with EVERYSTATE_CACHE_STATS=1 and tabulates the step-cache estimate per model:
 // action-instance evaluations, distinct (instance, reads) keys, hit rate, and the worst action.
-// usage: node scripts/cache-stats.mjs [--bin PATH] [--corpus examples,bench,dir:PATH] [--timeout SEC] [--min-calls N] [--json FILE]
+// usage: node scripts/bench/cache-stats.mjs [--bin PATH] [--corpus examples,bench,dir:PATH] [--timeout SEC] [--min-calls N] [--json FILE]
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const here = path.resolve(import.meta.dirname, '..');
+const here = path.resolve(import.meta.dirname, '../..');
 const BIN = path.resolve(opt('--bin', path.join(here, 'target/release/everystate')));
 const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
 const timeout = Number(opt('--timeout', 120)) * 1000, minCalls = Number(opt('--min-calls', 0)), maxRuntime = Number(opt('--max-runtime', 5));
@@ -24,7 +24,7 @@ for (const c of opt('--corpus', 'bench').split(',')) {
       }
     }
   } else if (c === 'bench') {
-    const src = fs.readFileSync(path.join(here, 'scripts/bench.mjs'), 'utf8');
+    const src = fs.readFileSync(path.join(here, 'scripts/bench/bench.mjs'), 'utf8');
     for (const m of src.matchAll(/\['(specifications\/[^']+\.cfg)', '(specifications\/[^']+\.tla)'/g)) cases.push({ cwd: EXAMPLES, cfg: m[1], spec: m[2], flags: [], name: path.basename(m[1], '.cfg') });
   } else if (c.startsWith('dir:')) {
     const root = path.resolve(c.slice(4));
