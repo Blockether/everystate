@@ -29,7 +29,7 @@ for (const c of cases as Case[]) {
     fs.writeFileSync(path.join(dir, name + '.cfg'), c.cfg ?? read(c.file!.replace(/\.tla$/, '.cfg')));
     for (const f of c.also ?? []) fs.writeFileSync(path.join(dir, path.basename(f)), read(f));
     for (const [label, env, args] of SETTINGS) {
-      const r = spawnSync(bin, [...args, name + '.tla'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+      const r = spawnSync(bin, [...args, name + '.tla'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env }, timeout: 60_000 });
       const g = /(\d+) states generated, (\d+) distinct/.exec(r.stdout);
       assert.deepEqual({ exit: r.status, generated: g ? +g[1] : null, distinct: g ? +g[2] : null }, expected[c.name], label);
     }

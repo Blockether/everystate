@@ -15,6 +15,8 @@ thread_local! {
     static STACK_LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
 }
 const ANY: u64 = 1;
+/// Tag of a cell mark that names a frozen pair of states instead of a state id (`Evaluator::with_pair`).
+const PAIR: u64 = 1 << 63;
 
 /// A (possibly partial) assignment of values to variables. `Undef` marks an unassigned variable.
 /// Interior mutability is confined to `get`/`set`, which never hand out references.
@@ -490,6 +492,10 @@ pub struct Evaluator {
     pub init_mode: Cell<bool>,          // enumerating initial states: `cur` is partial and mutable
     pub prime_depth: Cell<u32>,
     pub st_touch: Cell<u64>,
+    /// A pair of complete states that stays as it is while a predicate on the step is evaluated (see
+    /// `with_pair`): (id of `cur`, address of `nxt`, a number unique to this evaluation; 0 when none).
+    pair: Cell<(u64, usize, u64)>,
+    pair_seq: Cell<u64>,
     /// lazy filtered sets made so far whose predicate reads the state (see `settle`)
     pub lazy_made: Cell<u64>,
     pub pr_touch: Cell<u64>,
@@ -541,6 +547,8 @@ impl Evaluator {
             init_mode: Cell::new(false),
             prime_depth: Cell::new(0),
             st_touch: Cell::new(0),
+            pair: Cell::new((0, 0, 0)),
+            pair_seq: Cell::new(0),
             lazy_made: Cell::new(0),
             pr_touch: Cell::new(0),
             call_depth: Cell::new(0),
@@ -659,13 +667,46 @@ impl Evaluator {
         }
     }
 
+    /// Evaluate `f` on the step from the current state to the next state, both complete and unchanged for
+    /// the duration (an action property or an action constraint on a generated step). Inside, a cell whose
+    /// value read the next state is kept for the rest of this evaluation; without that, an argument such
+    /// as `x'` passed down a chain of definitions is recomputed at every use, which is exponential in the
+    /// depth of the chain (issue 31).
+    pub fn with_pair<T>(&self, f: impl FnOnce() -> T) -> T {
+        let seq = self.pair_seq.get() + 1;
+        self.pair_seq.set(seq);
+        let nxt = self.nxt.borrow().as_ref().map_or(0, |n| Rc::as_ptr(n) as usize);
+        let old = self.pair.replace((self.cur_id(), nxt, seq));
+        let r = f();
+        self.pair.set(old);
+        r
+    }
+    /// The mark of a cell computed from the frozen pair, when the evaluator is looking at exactly that
+    /// pair now (not inside a prime, an ENABLED or a lazy set evaluated in other states); else 0.
+    #[inline]
+    fn pair_mark(&self) -> u64 {
+        let (cur, nxt, seq) = self.pair.get();
+        if seq == 0 || self.prime_depth.get() != 0 || self.init_mode.get() || self.cur_id() != cur {
+            return 0;
+        }
+        match self.nxt.borrow().as_ref() {
+            Some(n) if Rc::as_ptr(n) as usize == nxt => PAIR | seq,
+            _ => 0,
+        }
+    }
     fn force_cell(&self, e: N, ctx: &C, v: &RefCell<Value>, st: &Cell<u64>, lazy: bool) -> R<Value> {
         let s = st.get();
         if s != 0 {
             if s == ANY {
                 return Ok(v.borrow().clone());
             }
-            if s == self.cur_id() && !self.init_mode.get() && self.prime_depth.get() == 0 {
+            if s & PAIR != 0 {
+                if s == self.pair_mark() {
+                    self.st_touch.set(self.st_touch.get() + 1);
+                    self.pr_touch.set(self.pr_touch.get() + 1);
+                    return Ok(v.borrow().clone());
+                }
+            } else if s == self.cur_id() && !self.init_mode.get() && self.prime_depth.get() == 0 {
                 self.st_touch.set(self.st_touch.get() + 1);
                 return Ok(v.borrow().clone());
             }
@@ -679,6 +720,12 @@ impl Evaluator {
             } else if !self.init_mode.get() && self.prime_depth.get() == 0 {
                 *v.borrow_mut() = val.clone();
                 st.set(self.cur_id());
+            }
+        } else {
+            let m = self.pair_mark();
+            if m != 0 {
+                *v.borrow_mut() = val.clone();
+                st.set(m);
             }
         }
         Ok(val)
