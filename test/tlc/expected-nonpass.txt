@@ -3,6 +3,7 @@
 # `npm run gates` fails when the list it gets differs from this one in either direction. CONFORMANCE.md
 # says why each of these differs. "A|B" allows either verdict: Github710b has an infinite state space, so
 # everystate stops at the memory limit of diff-tlc.mjs (KIND) or, on a slower machine, at the time limit.
+# pcal/Detlefs passes in about 40 s on the machine of BENCHMARK.md, against the limit of 60 s.
 #
 #   KIND     a different kind of result        COUNT  different state counts
 #   NAME     a different property or error     TRACE  a counterexample of different length
@@ -34,3 +35,4 @@ KIND    suite/test214.cfg
 KIND    suite/test217.cfg
 KIND    suite/test219.cfg
 KIND    suite/test219a.cfg
+PASS|TIMEOUT pcal/Detlefs.cfg

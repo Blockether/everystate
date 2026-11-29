@@ -33,7 +33,8 @@ Each model is run with TLC and with everystate; outcome, state counts and trace 
 compared. TLC's results are kept in `test/tlc/tlc-cache.json` (TLC 2026.11.06; without `--cache` every
 model is run with live TLC), and the models that do not match are listed in
 `test/tlc/expected-nonpass.txt`, which `npm run gates` enforces in both directions. **383 of 414** match.
-5 are skipped because TLC itself times out.
+5 are skipped because TLC itself times out. `pcal/Detlefs` takes about 40 of the 60 seconds allowed and may time out on a
+slower machine; the expected list allows that.
 
 | Reason for mismatch | Count | Specs |
 |---|---|---|
