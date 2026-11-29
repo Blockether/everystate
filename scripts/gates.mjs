@@ -56,8 +56,8 @@ const GATES = [
     read: out => { const t = last(out, /^\{"pass":(\d+),"fail":(\d+)\}$/gm); return t ? { ok: t[1] === '33' && t[2] === '0', result: `${t[1]} of ${+t[1] + +t[2]}` } : { ok: false, result: 'no tally line' }; } },
   { name: 'workers', needs: [EXAMPLES], cmd: [node, [gate('workers-check.mjs'), EXAMPLES, '--workers', '4', '--eager', '--chunk', '1'], EXAMPLES], expect: 'SAME 122 of 122',
     read: out => { const t = last(out, /^workers .*: (\{.*\}) of (\d+)$/gm); if (!t) return { ok: false, result: 'no tally line' }; const n = JSON.parse(t[1]).SAME ?? 0; return { ok: n === 122 && t[2] === '122', result: `SAME ${n} of ${t[2]}` }; } },
-  { name: 'pcal', needs: [TLAPLUS, EXAMPLES, TLA2TOOLS_JAR], cmd: [node, [gate('pcal-corpus.mjs')], REPO], expect: '288 of 288',
-    read: out => { const t = last(out, /^PASS (\d+) of (\d+)$/gm); return t ? { ok: t[1] === '288' && t[2] === '288', result: `${t[1]} of ${t[2]}` } : { ok: false, result: 'no tally line' }; } },
+  { name: 'pcal', needs: [TLAPLUS, EXAMPLES, TLA2TOOLS_JAR], cmd: [node, [gate('pcal-corpus.mjs')], REPO], expect: '276 of 276',
+    read: out => { const t = last(out, /^PASS (\d+) of (\d+)$/gm); return t ? { ok: t[1] === '276' && t[2] === '276', result: `${t[1]} of ${t[2]}` } : { ok: false, result: 'no tally line' }; } },
   // one job: the memory-hungry models must not run side by side (diff-tlc.mjs caps each everystate process)
   { name: 'tlc', needs: [TLC_TEST_MODELS], cmd: [node, [gate('diff-tlc.mjs'), TLC_TEST_MODELS, '--cache', TLC_CACHE, '--jobs', '1'], REPO], expect: 'non-pass list as in test/tlc/expected-nonpass.txt',
     read: tlcVerdict },

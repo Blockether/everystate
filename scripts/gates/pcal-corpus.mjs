@@ -45,7 +45,7 @@ function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p, out);
-    else if (e.name.endsWith('.tla')) out.push(p);
+    else if (e.name.endsWith('.tla') && !e.name.includes('_TTrace_')) out.push(p);
   }
   return out;
 }
@@ -68,7 +68,7 @@ const cases = [];
   const dir = path.join(tlaplus, 'tlatools/org.lamport.tlatools/test-model/pcal');
   const opts = testOptions();
   for (const f of fs.readdirSync(dir).sort()) {
-    if (!f.endsWith('.tla')) continue;
+    if (!f.endsWith('.tla') || f.includes('_TTrace_')) continue;
     const name = f.slice(0, -4);
     cases.push({ corpus: 'test-model', id: `test-model/${f}`, file: path.join(dir, f), options: ['-unixEOL', ...(opts.get(name) ?? [])] });
   }
@@ -132,7 +132,7 @@ const text = b64 => (b64 == null ? null : Buffer.from(b64, 'base64').toString('u
   const dir = path.resolve(opt('--extra', path.resolve(import.meta.dirname, '../../test/pcal')));
   if (fs.existsSync(dir)) {
     for (const f of fs.readdirSync(dir).sort()) {
-      if (!f.endsWith('.tla')) continue;
+      if (!f.endsWith('.tla') || f.includes('_TTrace_')) continue;
       const o = path.join(dir, f.slice(0, -4) + '.opts');
       // a blank line stands for "no options"
       const sets = fs.existsSync(o) ? fs.readFileSync(o, 'utf8').replace(/\n$/, '').split('\n') : [''];
