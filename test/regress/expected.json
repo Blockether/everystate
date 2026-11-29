@@ -108,5 +108,50 @@
   "exit": 0,
   "generated": 6433,
   "distinct": 584
+ },
+ "port-alias": {
+  "exit": 12,
+  "generated": 3,
+  "distinct": 3
+ },
+ "port-axiom-skip": {
+  "exit": 0,
+  "generated": 2,
+  "distinct": 1
+ },
+ "port-lazy-cup": {
+  "exit": 0,
+  "generated": 2,
+  "distinct": 1
+ },
+ "port-lazy-param": {
+  "exit": 0,
+  "generated": 2,
+  "distinct": 1
+ },
+ "port-lazy-union": {
+  "exit": 0,
+  "generated": 2,
+  "distinct": 1
+ },
+ "port-instance-of-extended-module": {
+  "exit": 0,
+  "generated": 6,
+  "distinct": 5
+ },
+ "port-precedence-conflict-prefix-infix": {
+  "exit": 150,
+  "generated": null,
+  "distinct": null
+ },
+ "port-precedence-conflict-infix-prefix": {
+  "exit": 150,
+  "generated": null,
+  "distinct": null
+ },
+ "port-step-reference": {
+  "exit": 0,
+  "generated": 2,
+  "distinct": 1
  }
 }

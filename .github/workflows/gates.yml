@@ -1,0 +1,51 @@
+name: Gates
+# The conformance gates of scripts/gates.mjs against the pinned reference material (scripts/fetch-refs.sh).
+# Left out here: the tlc gate (TLC's own test models: about six minutes on four cores, and one model that
+# takes up to 8 GB of address space before it is stopped); run it locally with `npm run gates` before a release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # the stable branch on 2026-11-29
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: cargo build --release
+      - run: sh wasm/build.sh
+      - name: Reference repositories, pinned by commit
+        run: scripts/fetch-refs.sh Examples tlaplus cursor-plugins
+      # tla2tools.jar: the gates are recorded against a TLC nightly build that tlaplus publishes at no
+      # permanent address, so fetch-refs.sh cannot download it by itself. Without the jar the pcal gate,
+      # the only one here that runs Java, is skipped. To run it, host that jar somewhere and put its
+      # address in the repository variable TLA2TOOLS_URL: fetch-refs.sh accepts it only with the pinned
+      # SHA-256 and fails this job when the address serves anything else.
+      - name: TLC jar, when an address for it is configured
+        id: jar
+        env:
+          EVERYSTATE_TLA2TOOLS_URL: ${{ vars.TLA2TOOLS_URL }}
+        run: |
+          if [ -n "$EVERYSTATE_TLA2TOOLS_URL" ]; then
+            scripts/fetch-refs.sh tla2tools.jar
+            echo "skip=tlc" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=tlc,pcal" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Gates
+        env:
+          SKIP: ${{ steps.jar.outputs.skip }}
+        run: npm run gates -- --skip "$SKIP"

@@ -1,7 +1,7 @@
 // Copies the version in package.json to Cargo.toml and Cargo.lock (run after `changeset version`).
 import fs from 'node:fs';
 import path from 'node:path';
-const root = path.resolve(import.meta.dirname, '..');
+const root = path.resolve(import.meta.dirname, '../..');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const edit = (file, re) => {
   const p = path.join(root, file), s = fs.readFileSync(p, 'utf8');

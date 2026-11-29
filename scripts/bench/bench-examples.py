@@ -12,7 +12,7 @@ def opt(name, default):
         i = args.index(name); v = args[i + 1]; del args[i:i + 2]; return v
     return default
 out = opt("--out", "bench/examples-over-1s.json"); runs = int(opt("--runs", "5")); tmin = float(opt("--min", "1.0")); maxrt = float(opt("--max-runtime", "5"))
-B = os.path.abspath(args[0]); EX = os.environ.get("EXAMPLES", "/home/user/refs/Examples")
+B = os.path.abspath(args[0]); EX = os.environ.get("EXAMPLES") or os.path.join(os.environ.get("EVERYSTATE_REFS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "refs"), "Examples")
 VARIANTS = [("compiled", {"EVERYSTATE_STEP_CACHE": "off"}), ("cache", {"EVERYSTATE_STEP_CACHE": "on"})]
 def secs(r):
     if r == "unknown": return 1e9

@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 // CPU time (user+sys, median of --runs), peak RSS and state counts of the BENCHMARK.md models for one binary.
-//   bun scripts/bench-cpu.ts [--runs 5] [--only substring] [--json FILE]     env: EVERYSTATE, EXAMPLES
+//   bun scripts/bench/bench-cpu.ts [--runs 5] [--only substring] [--json FILE]     env: EVERYSTATE, EXAMPLES
 // CPU time rather than wall-clock time: the benchmark machine is shared.
 import { writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-const ES = process.env.EVERYSTATE ?? resolve(import.meta.dir, "../target/release/everystate");
-const EXAMPLES = process.env.EXAMPLES ?? "/home/user/refs/Examples";
+import * as refs from "../refs.mjs";
+const ES = process.env.EVERYSTATE ?? resolve(import.meta.dir, "../../target/release/everystate");
+const EXAMPLES = process.env.EXAMPLES ?? refs.EXAMPLES;
 const { values } = parseArgs({ options: { runs: { type: "string", default: "5" }, only: { type: "string" }, json: { type: "string" } } });
 const MODELS: [string, string][] = [
   ["specifications/transaction_commit/TCommit.cfg", "specifications/transaction_commit/TCommit.tla"],

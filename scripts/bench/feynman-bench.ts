@@ -2,10 +2,11 @@
 // Conformance and benchmark against Feynman (a TypeScript model checker) on the TLA+ oracle models that ship
 // in its repository. Nothing of Feynman's is copied here: the script reads a local clone.
 //
-//   bun scripts/feynman-bench.ts [--runs 3] [--min-states N] [--only Module] [--skip-feynman-timing]
+//   bun scripts/bench/feynman-bench.ts [--runs 3] [--min-states N] [--only Module] [--skip-feynman-timing]
 //                                [--large] [--out DIR] [--json FILE]
-//   env: FEYNMAN (clone root, default /home/user/refs/feynman), EVERYSTATE (binary, default target/release),
-//        EVERYSTATE_ENGINE and any other EVERYSTATE_* variable are passed through to the binary.
+//   env: FEYNMAN (clone root, default $EVERYSTATE_REFS/feynman; fetch-refs.sh does not fetch it: it has no licence),
+//        EVERYSTATE (binary, default target/release),
+//        every EVERYSTATE_* variable is passed through to the binary.
 //
 // Default mode: for every configuration of Feynman's corpus that has a TLA+ oracle (125 at commit 80e674b)
 //   - Feynman runs in-process; its distinct states are the TLA projection of each state it visits,
@@ -20,9 +21,10 @@ import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } f
 import { loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { ref } from "../refs.mjs";
 
-const FEY = process.env.FEYNMAN ?? "/home/user/refs/feynman";
-const ES = process.env.EVERYSTATE ?? resolve(import.meta.dir, "../target/release/everystate");
+const FEY = process.env.FEYNMAN ?? ref("feynman");
+const ES = process.env.EVERYSTATE ?? resolve(import.meta.dir, "../../target/release/everystate");
 const { values } = parseArgs({
   options: {
     runs: { type: "string", default: "3" },
@@ -98,7 +100,7 @@ if (values.one) {
 mkdirSync(out, { recursive: true });
 const rows: any[] = [];
 let bad = 0;
-console.log(`load ${load()}; runs ${runs}; everystate ${ES}; engine ${process.env.EVERYSTATE_ENGINE ?? "(default)"}; out ${out}`);
+console.log(`load ${load()}; runs ${runs}; everystate ${ES}; out ${out}`);
 
 if (values.large) {
   const LARGE: [string, string, number, number][] = [
@@ -202,5 +204,5 @@ if (values.large) {
   console.log(`total CPU ms: feynman ${sum("feynmanCpuMs").toFixed(0)}, everystate ${sum("everystateCpuMs").toFixed(0)}`);
 }
 console.log(`${rows.length} configs, ${bad} with disagreements; load ${load()}`);
-if (values.json) writeFileSync(values.json, JSON.stringify({ at: new Date().toISOString(), everystate: ES, engine: process.env.EVERYSTATE_ENGINE ?? null, runs, load: loadavg(), large: values.large, rows }, null, 1) + "\n");
+if (values.json) writeFileSync(values.json, JSON.stringify({ at: new Date().toISOString(), everystate: ES, runs, load: loadavg(), large: values.large, rows }, null, 1) + "\n");
 process.exit(bad ? 1 : 0);

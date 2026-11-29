@@ -4,10 +4,10 @@
 // copied to a scratch directory, translated by both, and the resulting .tla and .cfg, the exit
 // status and the messages are compared.  The Java results are cached.
 //
-// usage: node scripts/pcal-corpus.mjs [--tlaplus DIR] [--examples DIR] [--jar tla2tools.jar]
+// usage: node scripts/gates/pcal-corpus.mjs [--tlaplus DIR] [--examples DIR] [--jar tla2tools.jar]
 //          [--cache DIR] [--filter STR] [--show] [--check N] [--check-timeout SECONDS]
-//   --tlaplus   a checkout of tlaplus/tlaplus (default /home/user/refs/tlaplus)
-//   --examples  a checkout of tlaplus/Examples (default /home/user/refs/Examples)
+//   --tlaplus   a checkout of tlaplus/tlaplus (default $EVERYSTATE_REFS/tlaplus)
+//   --examples  a checkout of tlaplus/Examples (default $EVERYSTATE_REFS/Examples)
 //   --show      print a diff for each mismatch
 //   --variants  also translate every file with each of a set of other option combinations
 //   --extra DIR more modules to compare (default test/pcal of this repository); a file Name.opts
@@ -23,18 +23,19 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { TLAPLUS, EXAMPLES, TLA2TOOLS_JAR } from '../refs.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] : dflt);
-const tlaplus = path.resolve(opt('--tlaplus', '/home/user/refs/tlaplus'));
-const examples = path.resolve(opt('--examples', '/home/user/refs/Examples'));
-const jar = path.resolve(opt('--jar', '/home/user/refs/tla2tools.jar'));
+const tlaplus = path.resolve(opt('--tlaplus', TLAPLUS));
+const examples = path.resolve(opt('--examples', EXAMPLES));
+const jar = path.resolve(opt('--jar', TLA2TOOLS_JAR));
 const cacheDir = path.resolve(opt('--cache', path.join(os.tmpdir(), 'everystate-pcal-cache')));
 const filter = opt('--filter', '');
 const show = args.includes('--show');
 const checkN = Number(opt('--check', '0'));
 const checkTimeout = Number(opt('--check-timeout', '30')) * 1000;
-const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../target/release/everystate');
+const bin = process.env.EVERYSTATE_CMD ?? path.resolve(import.meta.dirname, '../../target/release/everystate');
 fs.mkdirSync(cacheDir, { recursive: true });
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-pcal-'));
 const javaEnv = { ...process.env };
@@ -128,7 +129,7 @@ function diff(a, b) {
 const text = b64 => (b64 == null ? null : Buffer.from(b64, 'base64').toString('utf8'));
 
 {
-  const dir = path.resolve(opt('--extra', path.resolve(import.meta.dirname, '../test/pcal')));
+  const dir = path.resolve(opt('--extra', path.resolve(import.meta.dirname, '../../test/pcal')));
   if (fs.existsSync(dir)) {
     for (const f of fs.readdirSync(dir).sort()) {
       if (!f.endsWith('.tla')) continue;

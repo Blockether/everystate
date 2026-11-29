@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // everystate against tla-ts (npm, run by Node) and Java TLC: same models, same machine, one process at a time.
 //
-// usage: node scripts/bench-vs.mjs [--runs 3] [--parts single,workers,corpus] [--out bench/vs.jsonl] [--only STR]
+// usage: node scripts/bench/bench-vs.mjs [--runs 3] [--parts single,workers,corpus] [--out bench/vs.jsonl] [--only STR]
 //
 //   single   15 models, 1 worker: median wall seconds and peak RSS of the whole process
 //   workers  the larger of those with 4 workers
@@ -9,17 +9,19 @@
 //
 // Results are appended to --out as they come, and a run found there is not repeated, so the script can be
 // restarted. Paths: EXAMPLES (tlaplus/Examples), TLA_TS_BIN (node_modules/.bin/tla-ts), TLA_TS_BENCH (the
-// benchmarks directory of the tla-ts repository), TLA2TOOLS, TLA_LIBRARY.
+// benchmarks directory of the tla-ts repository), TLA2TOOLS, TLA_DEPS, TLA_LIBRARY; the defaults are under
+// $EVERYSTATE_REFS (scripts/refs.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-const here = path.resolve(import.meta.dirname, '..');
+import * as refs from '../refs.mjs';
+const here = path.resolve(import.meta.dirname, '../..');
 const env = (n, d) => process.env[n] ?? d;
-const EX = env('EXAMPLES', '/home/user/refs/Examples');
-const TT = env('TLA_TS_BENCH', '/home/user/refs/tla-ts/packages/tla-ts/benchmarks');
-const TLA_TS = env('TLA_TS_BIN', '/home/user/refs/tla-ts-npm/node_modules/.bin/tla-ts');
-const JAR = env('TLA2TOOLS', '/home/user/refs/tla2tools.jar') + ':' + env('TLA_DEPS', '/home/user/refs/CommunityModules-deps.jar');
-const LIB = env('TLA_LIBRARY', '/home/user/refs/tlapm/library:/home/user/refs/CommunityModules/modules');
+const EX = env('EXAMPLES', refs.EXAMPLES);
+const TT = env('TLA_TS_BENCH', refs.ref('tla-ts/packages/tla-ts/benchmarks'));
+const TLA_TS = env('TLA_TS_BIN', refs.ref('tla-ts-npm/node_modules/.bin/tla-ts'));
+const JAR = env('TLA2TOOLS', refs.TLA2TOOLS_JAR) + ':' + env('TLA_DEPS', refs.COMMUNITY_DEPS_JAR);
+const LIB = env('TLA_LIBRARY', refs.TLA_LIBRARY);
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const RUNS = Number(opt('--runs', 3)), PARTS = opt('--parts', 'single,workers,corpus').split(','), ONLY = opt('--only', '');

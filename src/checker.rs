@@ -345,26 +345,19 @@ pub struct Checker<'a> {
     pub(crate) par: Option<Box<crate::par::Par>>,
     /// Successors are kept as rows of a reusable buffer and a state is allocated only when its fingerprint
     /// is new. Possible when nothing but the fingerprint set looks at a generated state: no CONSTRAINT,
-    /// ACTION_CONSTRAINT, VIEW, SYMMETRY, action property or recorded graph. EVERYSTATE_ENGINE=classic
-    /// switches it off (every successor is then allocated before it is looked up).
+    /// ACTION_CONSTRAINT, VIEW, SYMMETRY, action property or recorded graph. Otherwise every successor is
+    /// allocated before it is looked up.
     flat: bool,
-    /// EVERYSTATE_EVAL=compiled: the compiled actions and invariants (see compile.rs)
+    /// the compiled actions and invariants (see compile.rs); None with EVERYSTATE_EVAL=tree
     plans: Option<crate::compile::Plans>,
 }
 
 pub const NO_PARENT: u32 = u32::MAX;
 
-/// EVERYSTATE_ENGINE=classic selects the code paths as they were before the data-layout work (for
-/// differential testing: both settings must give identical results).
-pub fn classic_engine() -> bool {
-    matches!(std::env::var("EVERYSTATE_ENGINE").as_deref(), Ok("classic"))
-}
-
 impl<'a> Checker<'a> {
     pub fn new(model: &'a Model, opts: CheckOptions) -> Checker<'a> {
         let ev = model.ev;
         let opts_record = opts.record_graph;
-        ev.steps.enabled.set(std::env::var_os("EVERYSTATE_CACHE_STATS").is_some_and(|v| !v.is_empty() && v != "0"));
         ev.stats.active.set(true);
         ev.stats.check_deadlock.set(opts.check_deadlock);
         {
@@ -437,8 +430,7 @@ impl<'a> Checker<'a> {
             cur_level: 0,
             empty: StateData::blank(0),
             plans: if crate::compile::enabled() { Some(crate::compile::compile(model)) } else { None },
-            flat: !classic_engine()
-                && !opts_record
+            flat: !opts_record
                 && model.constraints.is_empty()
                 && model.action_constraints.is_empty()
                 && model.implied_actions.is_empty()
@@ -973,7 +965,7 @@ impl<'a> Checker<'a> {
             ev.prime_depth.set(0);
             ev.call_depth.set(0);
             ev.n_assigned.set(0);
-            if let (Some(plans), false) = (&self.plans, ev.steps.enabled.get()) {
+            if let Some(plans) = &self.plans {
                 let mark = sink.mark();
                 let attempt = plans.run_action(ev, ai, s, &nxt, n, &mut || {
                     if !nxt.all_defined(n) {
@@ -1017,11 +1009,7 @@ impl<'a> Checker<'a> {
                 nxt.with(|v| sink.emit(&v[..n], ai as u32));
                 Ok(())
             };
-            if ev.steps.enabled.get() {
-                ev.enumerate_units(ai, a.e, &a.ctx, &mut found)?;
-            } else {
-                ev.enumerate(a.e, &a.ctx, &mut found)?;
-            }
+            ev.enumerate(a.e, &a.ctx, &mut found)?;
         }
         Ok(())
     }
@@ -1046,11 +1034,6 @@ impl<'a> Checker<'a> {
         let r = self.search(events);
         #[cfg(not(target_arch = "wasm32"))]
         crate::par::finish(self);
-        if self.ev.steps.enabled.get() {
-            let m = self.model;
-            let report = self.ev.steps.report(&|ai| format!("{}{}", m.actions[ai].name, m.actions[ai].params));
-            eprint!("{}", report);
-        }
         if let (Some(p), true) = (&self.plans, std::env::var_os("EVERYSTATE_EVAL_STATS").is_some()) {
             eprint!("{}", p.report());
         }

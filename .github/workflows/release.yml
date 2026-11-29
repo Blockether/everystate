@@ -127,7 +127,7 @@ jobs:
         run: |
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/mattzcarey/homebrew-tap.git" tap
           mkdir -p tap/Formula
-          node scripts/brew-formula.mjs "$VERSION" dist > tap/Formula/everystate.rb
+          node scripts/release/brew-formula.mjs "$VERSION" dist > tap/Formula/everystate.rb
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

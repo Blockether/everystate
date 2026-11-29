@@ -5,18 +5,19 @@
 // /proc/stat; the load average also counts the benchmark's own earlier runs), because a busy machine
 // hides a speedup.
 //
-// usage: node scripts/bench-workers.mjs [--runs 3] [--workers 1,2,4] [--only substring] [--skip tlc]
+// usage: node scripts/bench/bench-workers.mjs [--runs 3] [--workers 1,2,4] [--only substring] [--skip tlc]
 //                                       [--wait-load 1.0] [--timeout 900]
 //   --wait-busy C   before each run, wait (up to 5 minutes) until fewer than C cores are busy
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import * as refs from '../refs.mjs';
 
-const here = path.resolve(import.meta.dirname, '..');
-const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
-const TLA2TOOLS = process.env.TLA2TOOLS ?? '/home/user/refs/tla2tools.jar';
-const TLA_LIBRARY = process.env.TLA_LIBRARY ?? '/home/user/refs/tlapm/library:/home/user/refs/CommunityModules/modules';
+const here = path.resolve(import.meta.dirname, '../..');
+const EXAMPLES = process.env.EXAMPLES ?? refs.EXAMPLES;
+const TLA2TOOLS = process.env.TLA2TOOLS ?? refs.TLA2TOOLS_JAR;
+const TLA_LIBRARY = process.env.TLA_LIBRARY ?? refs.TLA_LIBRARY;
 const RS = process.env.EVERYSTATE_CMD ?? path.join(here, 'target/release/everystate');
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };

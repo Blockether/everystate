@@ -29,13 +29,14 @@
   "scripts": {
     "build": "cargo build --release && sh wasm/build.sh",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts && node test/community.mjs && node test/workers.mjs",
-    "conformance:examples": "node scripts/conformance.mjs",
-    "conformance:tlc": "node scripts/diff-tlc.mjs",
-    "conformance:statechart": "node scripts/statechart-corpus.mjs",
-    "conformance:pcal": "node scripts/pcal-corpus.mjs",
-    "bench": "node scripts/bench.mjs",
+    "conformance:examples": "node scripts/gates/conformance.mjs",
+    "conformance:tlc": "node scripts/gates/diff-tlc.mjs",
+    "conformance:statechart": "node scripts/gates/statechart-corpus.mjs",
+    "conformance:pcal": "node scripts/gates/pcal-corpus.mjs",
+    "gates": "node scripts/gates.mjs",
+    "bench": "node scripts/bench/bench.mjs",
     "changeset": "changeset",
-    "version": "changeset version && node scripts/sync-version.mjs"
+    "version": "changeset version && node scripts/release/sync-version.mjs"
   },
   "engines": {
     "node": ">=20"

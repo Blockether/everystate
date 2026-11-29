@@ -1,29 +1,30 @@
 #!/usr/bin/env node
-// Differential test of two everystate builds (or two EVERYSTATE_ENGINE settings of one build): every model
+// Differential test of two everystate builds (or two settings of one build): every model
 // is run by both sides, as `-json` (status, counts, the full trace) and as plain text; the outputs must be
 // identical apart from timestamps and durations. Zero differences are allowed.
 //
-// usage: node scripts/engine-diff.mjs --a SIDE --b SIDE [--corpus examples,bench,tlc,dir:PATH,...] [--jobs N]
+// usage: node scripts/gates/engine-diff.mjs --a SIDE --b SIDE [--corpus examples,bench,tlc,dir:PATH,...] [--jobs N]
 //                                     [--timeout SEC] [--max-runtime SEC] [--filter STR] [--env K=V ...]
-//   SIDE    a path to an everystate binary, or `engine:NAME` (this build with EVERYSTATE_ENGINE=NAME),
-//           or `env:K=V` (this build with that variable set)
+//   SIDE    a path to an everystate binary,
+//           or `env:K=V` (this build with that variable set, e.g. env:EVERYSTATE_EVAL=tree)
 //           or `flags:-workers 4` (this build with extra command-line flags)
 //   corpus  examples  the tlaplus/Examples models of the conformance gate (manifest.json, exhaustive search)
 //           bench     the 12 BENCHMARK.md models
 //           tlc       every (spec, cfg) pair of TLC's test-model directory
 //           dir:PATH  every (spec, cfg) pair under PATH (e.g. the cfg directory written by feynman-bench.ts);
 //                     a Module-*.cfg beside Module.tla is run against Module.tla
-//   env: EXAMPLES (default /home/user/refs/Examples), TLC_TESTS (default the test-model dir of /home/user/refs/tlaplus)
+//   env: EXAMPLES (default $EVERYSTATE_REFS/Examples), TLC_TESTS (default the test-model dir of $EVERYSTATE_REFS/tlaplus)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import * as refs from '../refs.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const here = path.resolve(import.meta.dirname, '..');
+const here = path.resolve(import.meta.dirname, '../..');
 const BIN = path.join(here, 'target/release/everystate');
-const EXAMPLES = process.env.EXAMPLES ?? '/home/user/refs/Examples';
-const TLC_TESTS = process.env.TLC_TESTS ?? '/home/user/refs/tlaplus/tlatools/org.lamport.tlatools/test-model';
+const EXAMPLES = process.env.EXAMPLES ?? refs.EXAMPLES;
+const TLC_TESTS = process.env.TLC_TESTS ?? refs.TLC_TEST_MODELS;
 const jobs = Number(opt('--jobs', 3)), timeout = Number(opt('--timeout', 120)) * 1000, maxRuntime = Number(opt('--max-runtime', 5));
 const filter = opt('--filter', '');
 const extraEnv = {};
@@ -31,7 +32,6 @@ args.forEach((a, i) => { if (a === '--env') { const [k, ...v] = args[i + 1].spli
 const side = s => {
   if (!s) throw new Error('--a and --b are required');
   if (s.startsWith('flags:')) return { bin: BIN, env: {}, flags: s.slice(6).split(' ').filter(Boolean), name: s };
-  if (s.startsWith('engine:')) return { bin: BIN, env: { EVERYSTATE_ENGINE: s.slice(7) }, name: s };
   if (s.startsWith('env:')) { const [k, ...v] = s.slice(4).split('='); return { bin: BIN, env: { [k]: v.join('=') }, name: s }; }
   return { bin: path.resolve(s), env: {}, name: s };
 };
@@ -64,7 +64,7 @@ for (const c of opt('--corpus', 'examples,bench').split(',')) {
       }
     }
   } else if (c === 'bench') {
-    const src = fs.readFileSync(path.join(here, 'scripts/bench.mjs'), 'utf8');
+    const src = fs.readFileSync(path.join(here, 'scripts/bench/bench.mjs'), 'utf8');
     for (const m of src.matchAll(/\['(specifications\/[^']+\.cfg)', '(specifications\/[^']+\.tla)'/g)) cases.push({ cwd: EXAMPLES, cfg: m[1], spec: m[2], flags: [] });
   } else if (c === 'tlc') pairsUnder(TLC_TESTS, []);
   else if (c.startsWith('dir:')) pairsUnder(path.resolve(c.slice(4)), ['-deadlock']);
@@ -82,7 +82,6 @@ const run = (s, c, json) => new Promise(res => {
 });
 // what may differ between two runs of the same model: clock readings
 const scrub = s => s
-  .replace(/^step-cache estimate[^\n]*\n(  [^\n]*\n)*/gm, '') // the table EVERYSTATE_CACHE_STATS=1 adds to stderr
   .replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\)/g, '(T)')
   .replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'T')
   .replace(/Finished in [^\n]*/g, 'Finished in D').replace(/with \d+ workers? on \d+ cores/g, 'with N workers on N cores')

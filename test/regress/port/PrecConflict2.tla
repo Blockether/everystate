@@ -1,6 +1,6 @@
 ---- MODULE PrecConflict2 ----
 \* SANY's second rule: a prefix operator as right operand of a tighter infix operator.
-\* TLC rejects this; everystate (both engines) still accepts it and evaluates 2 * (-x).
+\* TLC rejects this ("Precedence conflict between ops * ... and -.").
 EXTENDS Integers
 VARIABLE x
 Init == x = 1

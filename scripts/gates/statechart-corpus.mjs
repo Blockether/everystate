@@ -1,19 +1,20 @@
 // Runs the (unmodified) pstack `statechart` skill script on its own test corpus, but with everystate
 // standing in for Java+TLC, and compares the chart and report with the committed expectations.
-// usage: node scripts/statechart-corpus.mjs /path/to/pstack/skills/statechart/scripts [--filter STR] [--show]
+// usage: node scripts/gates/statechart-corpus.mjs [/path/to/pstack/skills/statechart/scripts] [--filter STR] [--show]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { STATECHART_SCRIPTS } from '../refs.mjs';
 const args = process.argv.slice(2);
-const sc = path.resolve(args[0]);
+const sc = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : STATECHART_SCRIPTS); // default: under $EVERYSTATE_REFS/cursor-plugins
 const filter = args.includes('--filter') ? args[args.indexOf('--filter') + 1] : '';
 const corpus = path.join(sc, 'test/corpus');
 const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-shim-'));
 const shim = path.join(shimDir, 'java');
 // EVERYSTATE_JAVA_CMD: an alternative java shim (e.g. "/path/to/everystate java" for the Rust binary)
-const tsJava = path.resolve(import.meta.dirname, '../src/java.ts');
-const javaCmd = process.env.EVERYSTATE_JAVA_CMD ?? (fs.existsSync(tsJava) ? undefined : `${path.resolve(import.meta.dirname, '../target/release/everystate')} java`) ?? `${process.execPath} --experimental-strip-types --no-warnings --stack-size=30000 ${path.resolve(import.meta.dirname, '../src/java.ts')}`;
+const tsJava = path.resolve(import.meta.dirname, '../../src/java.ts');
+const javaCmd = process.env.EVERYSTATE_JAVA_CMD ?? (fs.existsSync(tsJava) ? undefined : `${path.resolve(import.meta.dirname, '../../target/release/everystate')} java`) ?? `${process.execPath} --experimental-strip-types --no-warnings --stack-size=30000 ${path.resolve(import.meta.dirname, '../../src/java.ts')}`;
 fs.writeFileSync(shim, `#!/bin/sh\nexec ${javaCmd} "$@"\n`, { mode: 0o755 });
 let pass = 0, fail = 0;
 for (const name of fs.readdirSync(corpus).sort()) {
