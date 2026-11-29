@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Differential test of two everystate builds (or two EVERYSTATE_ENGINE settings of one build): every model
+// Differential test of two everystate builds (or two settings of one build): every model
 // is run by both sides, as `-json` (status, counts, the full trace) and as plain text; the outputs must be
 // identical apart from timestamps and durations. Zero differences are allowed.
 //
 // usage: node scripts/gates/engine-diff.mjs --a SIDE --b SIDE [--corpus examples,bench,tlc,dir:PATH,...] [--jobs N]
 //                                     [--timeout SEC] [--max-runtime SEC] [--filter STR] [--env K=V ...]
-//   SIDE    a path to an everystate binary, or `engine:NAME` (this build with EVERYSTATE_ENGINE=NAME),
-//           or `env:K=V` (this build with that variable set)
+//   SIDE    a path to an everystate binary,
+//           or `env:K=V` (this build with that variable set, e.g. env:EVERYSTATE_EVAL=tree)
 //           or `flags:-workers 4` (this build with extra command-line flags)
 //   corpus  examples  the tlaplus/Examples models of the conformance gate (manifest.json, exhaustive search)
 //           bench     the 12 BENCHMARK.md models
@@ -32,7 +32,6 @@ args.forEach((a, i) => { if (a === '--env') { const [k, ...v] = args[i + 1].spli
 const side = s => {
   if (!s) throw new Error('--a and --b are required');
   if (s.startsWith('flags:')) return { bin: BIN, env: {}, flags: s.slice(6).split(' ').filter(Boolean), name: s };
-  if (s.startsWith('engine:')) return { bin: BIN, env: { EVERYSTATE_ENGINE: s.slice(7) }, name: s };
   if (s.startsWith('env:')) { const [k, ...v] = s.slice(4).split('='); return { bin: BIN, env: { [k]: v.join('=') }, name: s }; }
   return { bin: path.resolve(s), env: {}, name: s };
 };
@@ -83,7 +82,6 @@ const run = (s, c, json) => new Promise(res => {
 });
 // what may differ between two runs of the same model: clock readings
 const scrub = s => s
-  .replace(/^step-cache estimate[^\n]*\n(  [^\n]*\n)*/gm, '') // the table EVERYSTATE_CACHE_STATS=1 adds to stderr
   .replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\)/g, '(T)')
   .replace(/\d{4}-\d\d-\d\d \d\d:\d\d:\d\d/g, 'T')
   .replace(/Finished in [^\n]*/g, 'Finished in D').replace(/with \d+ workers? on \d+ cores/g, 'with N workers on N cores')

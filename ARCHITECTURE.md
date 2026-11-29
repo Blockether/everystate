@@ -278,8 +278,6 @@ Read by the binary:
 | `EVERYSTATE_STEP_CACHE_MB` | Budget of the step cache per worker in MB (default 32). |
 | `EVERYSTATE_EVAL_STATS` | Print on standard error, at the end, how many evaluations were compiled, redone or fell back, and the step cache's counters. |
 | `EVERYSTATE_EVAL_DEBUG` | Print why an action is not compiled, each fallback site the first time it runs, and with `EVERYSTATE_EVAL_STATS` the verdict per unit. |
-| `EVERYSTATE_ENGINE=classic` | Never use the flat path: allocate every successor before looking it up. For differential testing. |
-| `EVERYSTATE_CACHE_STATS=1` | Run the step-cache hit-rate estimator of `stepstats.rs` (tree-walker only) and print its table. |
 | `EVERYSTATE_PAR_MIN` | Smallest level searched in parallel (default 64); setting it also starts the workers at once. Test hook. |
 | `EVERYSTATE_PAR_CHUNK` | States per unit of work handed to a worker (default: chosen per level). Test hook. |
 | `EVERYSTATE_PAR_DEBUG` | Print what the workers did, on standard error. |
@@ -305,8 +303,8 @@ worker tests (`test/workers.mjs`).
 
 `npm run gates` (`scripts/gates.mjs`) runs that and the conformance gates against reference material
 fetched by `scripts/fetch-refs.sh`: the tlaplus/Examples manifests, the statechart corpus, workers against
-one worker, the PlusCal corpus, and TLC's own test models (`--skip tlc` leaves the last one out; it takes
-about 25 minutes). CONFORMANCE.md says what each compares. `.github/workflows/gates.yml` runs the gates
+one worker, the PlusCal corpus, and TLC's own test models (`--skip tlc` leaves the last one out). All of
+it takes about twelve minutes on four cores. CONFORMANCE.md says what each compares. `.github/workflows/gates.yml` runs the gates
 except `tlc` on every pull request.
 
 The regression suite runs every case under five settings (default, tree-walker, no step cache, step cache
@@ -330,8 +328,7 @@ The paths above must agree, so the first question is which of them is wrong.
    step cache did.
 4. Across a corpus: `node scripts/gates/engine-diff.mjs --a SIDE --b SIDE --corpus examples,bench,tlc`
    runs two builds or two settings on every model and requires identical output (JSON result with the full
-   trace, and the text). A side is a binary path, `env:EVERYSTATE_EVAL=tree`, `flags:-workers 4`, or
-   `engine:classic`.
+   trace, and the text). A side is a binary path, `env:EVERYSTATE_EVAL=tree` or `flags:-workers 4`.
 5. `node scripts/gates/fuzz-specs.mjs --a SIDE --b SIDE --n 2000` does the same on random small
    specifications; `--keep DIR` keeps them. `scripts/gates/pcal-fuzz.mjs` fuzzes the PlusCal translator.
 6. When it is fixed, add the shrunken spec to the regression suite with TLC's numbers.

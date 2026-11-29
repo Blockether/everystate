@@ -504,15 +504,10 @@ pub struct Evaluator {
     pub host: RefCell<crate::host::HostRef>,
     /// while set, `eval` records the chain of expressions being evaluated (for TLC's message 2103)
     pub tracing: Cell<bool>,
-    /// `tracing`, or the read tracker of stepstats.rs is on: `eval` then takes its instrumented path. The
-    /// one flag ordinary evaluation tests.
-    pub hooked: Cell<bool>,
     pub trace_stack: RefCell<Vec<N>>,
     /// lazily built records for TLCGet("spec")
     pub spec_info: RefCell<Option<Box<dyn Fn() -> R<Value>>>>,
     pub rng: Cell<u64>,
-    /// EVERYSTATE_CACHE_STATS: the read tracker of the step-cache estimate (see stepstats.rs)
-    pub steps: crate::stepstats::StepStats,
     pub(crate) at: Name,
     lambda: Name,
     enabled_mark: Name,
@@ -558,11 +553,9 @@ impl Evaluator {
             tlc_cache: RefCell::new(HashMap::new()),
             host: RefCell::new(Rc::new(crate::host::NullHost)),
             tracing: Cell::new(false),
-            hooked: Cell::new(false),
             trace_stack: RefCell::new(Vec::new()),
             spec_info: RefCell::new(None),
             rng: Cell::new(0x9E3779B97F4A7C15),
-            steps: crate::stepstats::StepStats::new(),
             at: name("@"),
             lambda: name("LAMBDA"),
             enabled_mark: name("\u{0}enabled"),
@@ -573,11 +566,6 @@ impl Evaluator {
 
     pub fn set_tracing(&self, on: bool) {
         self.tracing.set(on);
-        self.hooked.set(on || self.steps.on.get());
-    }
-    pub(crate) fn set_steps_on(&self, on: bool) {
-        self.steps.on.set(on);
-        self.hooked.set(on || self.tracing.get());
     }
     pub fn fail<T>(&self, msg: String, n: N) -> R<T> {
         Err(Box::new(Fail::Tla(TlaError { msg, loc: Some(n.loc), module: n.module_str(), kind: "eval" })))
@@ -679,10 +667,6 @@ impl Evaluator {
             }
             if s == self.cur_id() && !self.init_mode.get() && self.prime_depth.get() == 0 {
                 self.st_touch.set(self.st_touch.get() + 1);
-                if self.steps.on.get() {
-                    // computed from the state before this unit began: it stands for the reads it made
-                    self.steps.elem(usize::MAX >> 8, Ok(e as *const Node as usize as u64), value_word(&v.borrow()));
-                }
                 return Ok(v.borrow().clone());
             }
         }
@@ -1224,9 +1208,6 @@ impl Evaluator {
                                 if idx >= 0 {
                                     let v = self.cur.borrow().get(idx as usize);
                                     self.pr_touch.set(self.pr_touch.get() + 1);
-                                    if self.steps.on.get() {
-                                        self.steps.var(idx as usize, &v, true);
-                                    }
                                     if matches!(v, Value::Undef) {
                                         return self.at_node(undefined_ident(d.name), n);
                                     }
@@ -1251,9 +1232,6 @@ impl Evaluator {
                     }
                     if matches!(v, Value::Undef) {
                         return self.at_node(undefined_ident(d.name), n);
-                    }
-                    if self.steps.on.get() {
-                        self.steps.var(idx.max(0) as usize, &v, self.prime_depth.get() > 0);
                     }
                     return Ok(v);
                 }
@@ -1436,18 +1414,10 @@ impl Evaluator {
 
     #[inline(never)]
     pub fn eval(&self, n: N, ctx: &C) -> R<Value> {
-        if self.hooked.get() {
-            return self.eval_hooked(n, ctx);
-        }
-        self.eval_inner(n, ctx)
-    }
-    #[cold]
-    #[inline(never)]
-    fn eval_hooked(&self, n: N, ctx: &C) -> R<Value> {
         if self.tracing.get() {
             return self.eval_traced(n, ctx);
         }
-        self.eval_steps(n, ctx)
+        self.eval_inner(n, ctx)
     }
     #[cold]
     #[inline(never)]
@@ -1733,12 +1703,7 @@ impl Evaluator {
                 Ok(Value::Set(Rc::new(SetV::new(SetK::RecSet(Rc::new(idx.iter().map(|&i| fields[i].0).collect()), sets)))))
             }
             E::Except { base, updates } => {
-                // (step-cache estimate: an EXCEPT on a variable reads the elements it replaces, when it uses them)
-                let pv = if self.steps.on.get() { plain_var(base, ctx) } else { None };
-                let mut f = match pv {
-                    Some(_) => self.steps_quiet(base, ctx)?,
-                    None => self.eval(base, ctx)?,
-                };
+                let mut f = self.eval(base, ctx)?;
                 for (path, val) in updates {
                     // the keys of the path, on the stack when there are at most two (the usual case)
                     let mut short: [Value; 2] = [Value::Undef, Value::Undef];
@@ -1756,13 +1721,6 @@ impl Evaluator {
                         long = v;
                         &long
                     };
-                    if let Some(i) = pv {
-                        let plain = path.len() == 1 && (matches!(val.e, E::Num(_) | E::Bool(_) | E::Str(..)) || matches!(&val.e, E::App { args, sel: None, .. } if args.is_empty()));
-                        if !plain {
-                            let old = self.apply_fcn(&f, &p[0], None).and_then(|o| value_word(&o));
-                            self.steps.elem(i as usize, value_word(&p[0]), old);
-                        }
-                    }
                     f = self.except_update(f, p, 0, val, ctx, n)?;
                 }
                 Ok(f)
@@ -1821,17 +1779,6 @@ impl Evaluator {
             K::Eqv => Ok(Value::Bool(self.eval_bool(&a[0], ctx)? == self.eval_bool(&a[1], ctx)?)),
             K::Eq => Ok(Value::Bool(val_eq(&self.eval(&a[0], ctx)?, &self.eval(&a[1], ctx)?)?)),
             K::Ne => Ok(Value::Bool(!val_eq(&self.eval(&a[0], ctx)?, &self.eval(&a[1], ctx)?)?)),
-            K::In | K::NotIn if self.steps.on.get() && plain_var(&a[1], ctx).is_some() => {
-                // (step-cache estimate: x \in var reads one element)
-                let x = self.eval(&a[0], ctx)?;
-                let s = match self.steps_quiet(&a[1], ctx)? {
-                    Value::Set(s) => s,
-                    _ => return Ok(Value::Bool(self.eval_set(&a[1], ctx)?.contains(&x)? == (k == K::In))),
-                };
-                let r = s.contains(&x)?;
-                self.steps.elem(plain_var(&a[1], ctx).unwrap() as usize, value_word(&x), Ok(r as u64));
-                Ok(Value::Bool(r == (k == K::In)))
-            }
             K::In => {
                 let x = self.eval(&a[0], ctx)?;
                 Ok(Value::Bool(self.eval_set(&a[1], ctx)?.contains(&x)?))
@@ -1839,27 +1786,6 @@ impl Evaluator {
             K::NotIn => {
                 let x = self.eval(&a[0], ctx)?;
                 Ok(Value::Bool(!self.eval_set(&a[1], ctx)?.contains(&x)?))
-            }
-            K::Cup | K::Diff if self.steps.on.get() && plain_var(&a[0], ctx).is_some() => {
-                // (step-cache estimate: var \cup S and var \ S are changes to the variable, not reads of it)
-                let x = match self.steps_quiet(&a[0], ctx)? {
-                    Value::Set(s) => s,
-                    _ => self.eval_set(&a[0], ctx)?,
-                };
-                let y = self.eval_set(&a[1], ctx)?;
-                if k == K::Cup {
-                    return self.set_union(x, y);
-                }
-                if x.reducible() {
-                    let mut out = Vec::new();
-                    for e in x.elems()? {
-                        if !y.contains(e)? {
-                            out.push(e.clone());
-                        }
-                    }
-                    return Ok(SetV::of(out));
-                }
-                Ok(Value::Set(Rc::new(SetV::new(SetK::Diff(x, y)))))
             }
             K::Subseteq => {
                 let (mut x, mut y) = (self.eval_set(&a[0], ctx)?, self.eval_set(&a[1], ctx)?);
@@ -1938,22 +1864,12 @@ impl Evaluator {
                 mk_set(all)
             }
             K::Domain => {
-                let pv = if self.steps.on.get() { plain_var(&a[0], ctx) } else { None };
-                let f = match pv {
-                    Some(_) => self.steps_quiet(&a[0], ctx)?,
-                    None => self.eval_fn_operand(&a[0], ctx)?,
-                };
+                let f = self.eval_fn_operand(&a[0], ctx)?;
                 if let Value::LazyFcn(lf) = &f {
                     return Ok(Value::Set(lf.domain(self)?));
                 }
                 match domain_of(&f) {
-                    Some(d) => {
-                        let d = Value::Set(d);
-                        if let Some(i) = pv {
-                            self.steps_domain(i as usize, &d);
-                        }
-                        Ok(d)
-                    }
+                    Some(d) => Ok(Value::Set(d)),
                     None => self.fail(format!("Attempted to apply the operator DOMAIN to the non-function value\n{}", fmt(&f)), n),
                 }
             }
@@ -2964,9 +2880,6 @@ impl Evaluator {
                         self.n_assigned.set(self.n_assigned.get() + 1);
                         set |= 1 << j;
                     } else {
-                        if self.steps.on.get() {
-                            self.steps.var(idx, &cur.get(idx), false);
-                        }
                         match val_eq(&nxt.get(idx), &cur.get(idx)) {
                             Ok(true) => {}
                             Ok(false) => {
@@ -3034,9 +2947,6 @@ impl Evaluator {
                     return r;
                 }
                 let old = if idx >= nv { self.eval(e, ctx)? } else { self.cur.borrow().get(idx) };
-                if self.steps.on.get() {
-                    self.steps.var(idx, &old, false);
-                }
                 if val_eq(&nxt.get(idx), &old)? {
                     return k();
                 }

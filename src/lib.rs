@@ -23,7 +23,6 @@ pub mod pprint;
 pub mod simulate;
 pub mod stdlib;
 pub mod stepcache;
-pub mod stepstats;
 pub mod tshash;
 pub mod value;
 #[cfg(target_arch = "wasm32")]

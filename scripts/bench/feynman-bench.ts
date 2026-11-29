@@ -6,7 +6,7 @@
 //                                [--large] [--out DIR] [--json FILE]
 //   env: FEYNMAN (clone root, default $EVERYSTATE_REFS/feynman; fetch-refs.sh does not fetch it: it has no licence),
 //        EVERYSTATE (binary, default target/release),
-//        EVERYSTATE_ENGINE and any other EVERYSTATE_* variable are passed through to the binary.
+//        every EVERYSTATE_* variable is passed through to the binary.
 //
 // Default mode: for every configuration of Feynman's corpus that has a TLA+ oracle (125 at commit 80e674b)
 //   - Feynman runs in-process; its distinct states are the TLA projection of each state it visits,
@@ -100,7 +100,7 @@ if (values.one) {
 mkdirSync(out, { recursive: true });
 const rows: any[] = [];
 let bad = 0;
-console.log(`load ${load()}; runs ${runs}; everystate ${ES}; engine ${process.env.EVERYSTATE_ENGINE ?? "(default)"}; out ${out}`);
+console.log(`load ${load()}; runs ${runs}; everystate ${ES}; out ${out}`);
 
 if (values.large) {
   const LARGE: [string, string, number, number][] = [
@@ -204,5 +204,5 @@ if (values.large) {
   console.log(`total CPU ms: feynman ${sum("feynmanCpuMs").toFixed(0)}, everystate ${sum("everystateCpuMs").toFixed(0)}`);
 }
 console.log(`${rows.length} configs, ${bad} with disagreements; load ${load()}`);
-if (values.json) writeFileSync(values.json, JSON.stringify({ at: new Date().toISOString(), everystate: ES, engine: process.env.EVERYSTATE_ENGINE ?? null, runs, load: loadavg(), large: values.large, rows }, null, 1) + "\n");
+if (values.json) writeFileSync(values.json, JSON.stringify({ at: new Date().toISOString(), everystate: ES, runs, load: loadavg(), large: values.large, rows }, null, 1) + "\n");
 process.exit(bad ? 1 : 0);
