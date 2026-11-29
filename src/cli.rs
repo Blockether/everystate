@@ -401,6 +401,7 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
     let mut dump: Option<Dump> = None;
     let mut workers: usize = 1;
     let mut sim = crate::simulate::SimArgs::default();
+    let mut ignored: Vec<&str> = vec![];
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
@@ -444,7 +445,10 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
                     dump = Some(Dump { file: x, dot: false, opts: String::new() });
                 }
             }
-            "-dumpTrace" | "-loadTrace" => i += 2,
+            "-dumpTrace" | "-loadTrace" => {
+                ignored.push(a);
+                i += 2;
+            }
             "-simulate" | "-generate" | "-depth" | "-seed" | "-aril" => {
                 if let Err(e) = sim.parse(argv, &mut i) {
                     host.print(&format!("{}\n", e));
@@ -460,8 +464,26 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
                 host.print(&format!("everystate {}\n", VERSION));
                 return 0;
             }
+            // TLC options that change what is checked or reported, and are not implemented
+            "-continue" | "-difftrace" | "-view" => ignored.push(a),
+            "-dfid" | "-recover" | "-inv" | "-invlevel" | "-postCondition" => {
+                ignored.push(a);
+                i += 1;
+            }
             _ if arity1(a) => i += 1,
-            _ if a.starts_with('-') => {}
+            // TLC options without an effect on the result here, and Java's own options from the stand-in
+            "-cleanup" | "-nowarning" | "-terse" | "-gzip" | "-debug" | "-noGenerateSpecTE" => {}
+            "-debugger" => {
+                if argv.get(i + 1).is_some_and(|x| x.starts_with("nosuspend") || x.starts_with("port")) {
+                    i += 1;
+                }
+            }
+            _ if a.starts_with("-D") || a.starts_with("-X") => {}
+            _ if a.starts_with('-') => {
+                host.print(&format!("Error: Error: unrecognized option: {}\n", a));
+                host.print(USAGE);
+                return 1;
+            }
             _ => {
                 if let Some(s) = &spec {
                     host.print(&format!("Error: more than one input files: {} and {}\n", s, a));
@@ -479,6 +501,19 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
             return 1;
         }
     };
+    if !json {
+        for o in &ignored {
+            let what = match *o {
+                "-continue" => "the check stops at the first violation",
+                "-difftrace" => "traces print every variable in every state",
+                "-dumpTrace" | "-loadTrace" => "no trace file is written or read",
+                "-recover" => "the check starts from the initial states",
+                "-dfid" => "the search is breadth-first",
+                _ => "it has no effect",
+            };
+            host.print(&format!("Warning: the option {} is not supported by everystate: {}.\n", o, what));
+        }
+    }
     let spec_path = if spec.ends_with(".tla") { spec.clone() } else { format!("{}.tla", spec) };
     let cwd = host.cwd();
     let dir = dirname(&path_resolve(&cwd, &spec_path));
