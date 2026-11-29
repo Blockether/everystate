@@ -102,10 +102,21 @@ pub fn state_text(model: &Model, s: &StateRef) -> String {
     }
     out
 }
+/// The Java stand-in announces itself as TLC 2.19 (the tla2tools 1.7.4 release), which names a step after
+/// the operator alone: `Run`. TLC since 1.8.0, which the `everystate` command follows, adds the arguments:
+/// `Run(TRUE)`. Either way the error trace and the edges of `-dump dot,actionlabels` use the same name.
+pub static TLC_2_19_NAMES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn action_args(a: &Action) -> &str {
+    if TLC_2_19_NAMES.load(std::sync::atomic::Ordering::Relaxed) {
+        ""
+    } else {
+        &a.params
+    }
+}
 pub fn action_label(a: Option<&Action>) -> String {
     match a {
         None => "<Initial predicate>".to_string(),
-        Some(a) => format!("<{}{} line {}, col {} to line {}, col {} of module {}>", a.name, a.params, a.loc[0], a.loc[1], a.loc[2], a.loc[3], a.module),
+        Some(a) => format!("<{}{} line {}, col {} to line {}, col {} of module {}>", a.name, action_args(a), a.loc[0], a.loc[1], a.loc[2], a.loc[3], a.module),
     }
 }
 
@@ -975,7 +986,7 @@ fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> 
         for j in 0..su.len() {
             let t = su[j] as usize;
             let a = &model.actions[sa[j] as usize];
-            lines.push(format!("{} -> {} [label=\"{}\",color=\"black\",fontcolor=\"black\"];", ids[s], ids[t], if labels { esc(&a.name) } else { String::new() }));
+            lines.push(format!("{} -> {} [label=\"{}\",color=\"black\",fontcolor=\"black\"];", ids[s], ids[t], if labels { esc(&format!("{}{}", a.name, action_args(a))) } else { String::new() }));
             rank(s, &mut ranks);
             if !written[t] {
                 written[t] = true;
@@ -1086,6 +1097,7 @@ pub fn run_xml_exporter(argv: &[String], host: HostRef, library_paths: &[String]
 /// Emulates the `java` command line of the TLA+ tools, so that scripts which shell out to
 /// `java -cp tla2tools.jar tlc2.TLC ...` can run on everystate unchanged.
 pub fn run_java_shim(argv: &[String], host: HostRef) -> i32 {
+    TLC_2_19_NAMES.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut libs: Vec<String> = vec![];
     let mut i = 0;
     while i < argv.len() {

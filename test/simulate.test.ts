@@ -44,7 +44,7 @@ function graph(name: string) {
   const label = new Map<string, string>(), inits = new Set<string>(), edges = new Set<string>();
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     let m;
-    if ((m = /^(-?\d+) -> (-?\d+) \[label="(.*)",color=/.exec(line))) edges.add(`${m[1]}>${m[2]}>${m[3]}`);
+    if ((m = /^(-?\d+) -> (-?\d+) \[label="(.*)",color=/.exec(line))) edges.add(`${m[1]}>${m[2]}>${m[3].replace(/\(.*\)$/, '')}`); // the label is `Action(args)`; a JSON trace names the action alone
     else if ((m = /^(-?\d+) \[label="(.*)"(,style = filled)?\];?$/.exec(line))) {
       label.set(unesc(m[2]), m[1]);
       if (m[3]) inits.add(m[1]);
