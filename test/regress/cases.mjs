@@ -36,4 +36,9 @@ export const cases = [
   { name: 'port-precedence-conflict-prefix-infix', file: 'port/PrecConflict.tla' },
   { name: 'port-precedence-conflict-infix-prefix', file: 'port/PrecConflict2.tla' },
   { name: 'port-step-reference', file: 'port/StepRef.tla' },
+  // issue 31: an argument that reads the next state, passed down a chain of definitions, was recomputed at
+  // every use (exponential in the depth). The test fails by timing out.
+  { name: 'issue31-primed-argument-chain', file: 'Issue31.tla', cfg: 'SPECIFICATION Spec\nPROPERTY PropPrimed\nCHECK_DEADLOCK FALSE\n' },
+  ...['P1', 'P2', 'P3'].map(p => ({ name: 'step-predicate-' + p, file: 'StepPair.tla', cfg: `SPECIFICATION Spec\nPROPERTY ${p}\nCHECK_DEADLOCK FALSE\n` })),
+  { name: 'step-predicate-action-constraint', file: 'StepPair.tla', cfg: 'SPECIFICATION Spec\nACTION_CONSTRAINT C1\nCHECK_DEADLOCK FALSE\n' },
 ];

@@ -671,6 +671,10 @@ impl<'a> Checker<'a> {
         ev.prime_depth.set(0);
         ev.call_depth.set(0);
         ev.n_assigned.set(0);
+        if t.is_some() {
+            // a predicate on a step between two complete states
+            return ev.with_pair(|| ev.eval_bool(e, ctx));
+        }
         ev.eval_bool(e, ctx)
     }
 
