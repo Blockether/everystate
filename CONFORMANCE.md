@@ -2,9 +2,20 @@
 
 Real TLC (`tla2tools.jar`) is the reference. Results below are for the Rust engine.
 
+All of it in one command, against reference material pinned by commit and checksum:
+
+```sh
+scripts/fetch-refs.sh     # into $EVERYSTATE_REFS, default ./refs
+cargo build --release
+npm run gates             # -- --skip tlc leaves out the slow comparison with TLC's test models
+```
+
+The sections below name the script behind each gate; each takes the directory it checks as an optional
+argument and otherwise finds it under `$EVERYSTATE_REFS`.
+
 ## tlaplus/Examples manifest
 
-`npm run conformance:examples -- /path/to/Examples --max-runtime 5` (run from the Examples checkout)
+`npm run conformance:examples -- --max-runtime 5` (run from the Examples checkout, as the Examples CI runs TLC)
 
 Models whose upstream runtime is 5 seconds or less: **122 of 122** match on result kind and exact
 generated and distinct state counts.
@@ -16,10 +27,12 @@ generated and distinct state counts.
 
 ## TLC's own `test-model` directory
 
-`npm run conformance:tlc -- /path/to/test-model`
+`npm run conformance:tlc -- --cache test/tlc/tlc-cache.json --jobs 1`
 
-Each model is run with live TLC and with everystate; outcome, state counts and trace length are
-compared. **383 of 414** match. 4 are skipped because TLC itself times out. `pcal/Detlefs` sits at
+Each model is run with TLC and with everystate; outcome, state counts and trace length are
+compared. TLC's results are kept in `test/tlc/tlc-cache.json` (TLC 2026.11.06; without `--cache` every
+model is run with live TLC), and the models that do not match are listed in
+`test/tlc/expected-nonpass.txt`, which `npm run gates` enforces in both directions. **383 of 414** match. 4 are skipped because TLC itself times out. `pcal/Detlefs` sits at
 the 60-second limit and can pass or time out.
 
 | Reason for mismatch | Count | Specs |
@@ -35,7 +48,7 @@ the 60-second limit and can pass or time out.
 
 ## pstack `statechart` corpus
 
-`npm run conformance:statechart -- /path/to/pstack/skills/statechart/scripts`
+`npm run conformance:statechart`
 
 The unmodified script runs with `everystate java` standing in for Java: **33 of 33** charts and
 reports are byte-identical to those recorded from TLC 2.19.
