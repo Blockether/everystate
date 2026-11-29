@@ -245,9 +245,6 @@ third of what the final check walks, or four thirds when the search ends right a
 the merge, after bringing the checker to the state the one-thread search has at that point (`head`,
 depth, the states below `sid` rebuilt from their serialised form). The two must stay in step.
 `EVERYSTATE_LNCHECK_FIRST` moves the first check, which is how the tests exercise it on small models.
-`scripts/gates/lasso-check.mjs SPEC.tla CFG [flags]` has Java TLC confirm a reported counterexample: it
-writes the lasso out as a specification and checks that it satisfies the model's specification and
-violates its properties.
 
 ### What must change together
 

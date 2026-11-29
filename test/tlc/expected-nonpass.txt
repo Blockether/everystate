@@ -1,8 +1,8 @@
 # TLC's test models (tlaplus/tlaplus, tlatools/org.lamport.tlatools/test-model) on which everystate does
 # not give TLC's result, as scripts/gates/diff-tlc.mjs reports them: "VERDICT path/to/Model.cfg".
 # `npm run gates` fails when the list it gets differs from this one in either direction. CONFORMANCE.md
-# says why each of these differs. "A|B" allows either verdict: Github710b has an infinite state space, so
-# everystate stops at the memory limit of diff-tlc.mjs (KIND) or, on a slower machine, at the time limit.
+# says why each of these differs. Github710b has an infinite state space: TLC and everystate both stop
+# with a liveness violation at a periodic check, at different state counts.
 # pcal/Detlefs passes in about 40 s on the machine of BENCHMARK.md, against the limit of 60 s.
 #
 #   KIND     a different kind of result        COUNT  different state counts
@@ -11,7 +11,7 @@
 #
 KIND    EmptySetEqAssume.cfg
 COUNT   Github648.cfg
-KIND|TIMEOUT Github710b.cfg
+COUNT   Github710b.cfg
 TRACE   Github710d.cfg
 KIND    InitialLivenessEvaluationError.cfg
 KIND    KSubsetAssume.cfg
