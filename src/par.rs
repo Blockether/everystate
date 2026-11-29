@@ -1313,6 +1313,29 @@ impl Par {
                     }
                 }
                 ck.outdeg.push(fresh);
+                if ck.onfly.is_some() {
+                    // State `sid` is expanded: the check for safety-shaped temporal properties, as in
+                    // `Checker::search`, on the checker as the one-thread search has it at this point.
+                    // It reads expanded states only, which are in the store or rebuilt already.
+                    ck.head = sid + 1;
+                    ck.cur_level = lvl;
+                    if found.len() > 0 {
+                        ck.depth = ck.depth.max(lvl + 1);
+                    }
+                    ck.sync_stats();
+                    let hit = crate::liveness::expanded(ck, sid, &mut |ck, i| if Rc::ptr_eq(&ck.states[i], &ck.empty) { self.load(i, nvars) } else { ck.states[i].clone() });
+                    if let Some(r) = hit {
+                        ck.live_hit = Some(r);
+                        if found.len() > 0 {
+                            self.store.push(Arc::new(found));
+                        }
+                        self.off = true;
+                        self.engine = None;
+                        self.next = None;
+                        self.stats.2 = Some("violation of a temporal property during the search".into());
+                        return true;
+                    }
+                }
             }
             pos += upto;
         }
