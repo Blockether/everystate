@@ -13,8 +13,23 @@ export interface CheckInput {
    * generated behaviour violates a property. `true` uses the defaults.
    */
   simulate?: boolean | SimulateOptions;
+  /**
+   * Keep the states found in this SQLite database instead of memory (exhaustive checking only; the
+   * result is the same). A Durable Object's `ctx.storage.sql` is one. The check creates the table
+   * `everystate_chunks` and empties it when it starts. Not with `simulate` or `checkAsync`.
+   */
+  store?: SqlStore;
   /** Receives output of Print/PrintT. */
   print?: (line: string) => void;
+}
+/**
+ * A synchronous SQL executor on a SQLite database, as Cloudflare's `SqlStorage`: `exec` runs one
+ * statement with its `?` parameters bound and returns the rows of the result, each an object keyed by
+ * column name or an array of the columns. Blobs are passed as `ArrayBuffer` and may come back as
+ * `ArrayBuffer` or as a typed array.
+ */
+export interface SqlStore {
+  exec(query: string, ...bindings: (number | string | ArrayBuffer)[]): Iterable<Record<string, unknown> | unknown[]>;
 }
 export interface SimulateOptions {
   /** Number of behaviours to generate (default 1000; a run is always bounded). */

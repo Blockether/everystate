@@ -3043,8 +3043,9 @@ pub fn enabled() -> bool {
     !matches!(std::env::var("EVERYSTATE_EVAL").as_deref(), Ok("tree")) || cache_enabled()
 }
 
-pub fn compile(model: &crate::model::Model) -> Plans {
-    let mut cache_on = cache_enabled();
+/// `cache`: with the step cache, unless the environment turns it off (`cache_enabled`).
+pub fn compile(model: &crate::model::Model, cache: bool) -> Plans {
+    let mut cache_on = cache && cache_enabled();
     let mut plan_id: u32 = 0;
     let mut units = vec![];
     let mut actions = vec![];

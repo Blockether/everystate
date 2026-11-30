@@ -10,7 +10,8 @@
     ".": {
       "types": "./wasm/everystate.d.ts",
       "default": "./wasm/everystate.mjs"
-    }
+    },
+    "./everystate.wasm": "./wasm/everystate.wasm"
   },
   "bin": {
     "everystate": "bin/everystate.mjs"
