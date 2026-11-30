@@ -827,6 +827,14 @@ impl Grow {
         }
     }
 }
+/// EVERYSTATE_PAR_DEBUG: what one worker spent on levels and how many states it expanded, over all the
+/// engines of a search. The main thread reports it when the search ends: a worker that wrote it as it
+/// left could be cut off by the end of the process.
+#[derive(Default)]
+struct Busy {
+    ns: std::sync::atomic::AtomicU64,
+    states: std::sync::atomic::AtomicU64,
+}
 enum FromWorker {
     Ready(Result<(), String>),
     Chunk(ChunkOut),
@@ -913,7 +921,7 @@ fn prefer_fast_cores() {
 #[cfg(not(target_os = "macos"))]
 fn prefer_fast_cores() {}
 
-fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, rx: Receiver<ToWorker>, tx: Sender<FromWorker>) {
+fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, rx: Receiver<ToWorker>, tx: Sender<FromWorker>, busy: Arc<Busy>) {
     set_stack_limit(STACK - (64 << 20));
     set_worker(true);
     prefer_fast_cores();
@@ -937,8 +945,6 @@ fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, r
     let mut acts: Vec<u32> = vec![];
     let mut scratch = Scratch::default();
     let mut sbuf: Vec<u8> = vec![];
-    // EVERYSTATE_PAR_DEBUG: seconds spent on levels, states expanded
-    let mut busy = (0.0f64, 0u64);
     let nvars = model.vars.len();
     let idmode = ck.is_flat() && !flags.record && ck.caching();
     loop {
@@ -960,12 +966,7 @@ fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, r
                 }
                 continue;
             }
-            _ => {
-                if std::env::var_os("EVERYSTATE_PAR_DEBUG").is_some() {
-                    eprintln!("par: worker: {:.1} ms on levels, {} states, {:.0} ns per state", busy.0 * 1e3, busy.1, busy.0 * 1e9 / busy.1.max(1) as f64);
-                }
-                break;
-            }
+            _ => break,
         };
         ck.adopt(&job.verdicts);
         // fingerprints this worker has met in this level
@@ -1037,13 +1038,14 @@ fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, r
                     }
                     out.done += 1;
                 }
-                busy.1 += out.done as u64;
+                busy.states.fetch_add(out.done as u64, Ordering::Relaxed);
                 if tx.send(FromWorker::Chunk(out)).is_err() {
                     return;
                 }
             }
         }
-        busy.0 += t_job.elapsed().as_secs_f64();
+        // (before `Done`: the main thread reads the counters after the last level)
+        busy.ns.fetch_add(t_job.elapsed().as_nanos() as u64, Ordering::Relaxed);
         drop(job);
         if tx.send(FromWorker::Done).is_err() {
             return;
@@ -1503,13 +1505,13 @@ struct Engine {
 }
 impl Engine {
     /// Starts the workers; they load the specification meanwhile (`wait_ready`).
-    fn spawn(cfg: &ParConfig, flags: Flags) -> Result<Engine, String> {
+    fn spawn(cfg: &ParConfig, flags: Flags, busy: &[Arc<Busy>]) -> Result<Engine, String> {
         let (tx, rx) = channel::<FromWorker>();
         let mut txs = vec![];
         for i in 0..cfg.workers {
             let (wtx, wrx) = channel::<ToWorker>();
-            let (factory, tx) = (cfg.factory.clone(), tx.clone());
-            let spawned = std::thread::Builder::new().name(format!("worker-{}", i + 1)).stack_size(STACK).spawn(move || worker_main(factory, flags, wrx, tx));
+            let (factory, tx, busy) = (cfg.factory.clone(), tx.clone(), busy[i].clone());
+            let spawned = std::thread::Builder::new().name(format!("worker-{}", i + 1)).stack_size(STACK).spawn(move || worker_main(factory, flags, wrx, tx, busy));
             if spawned.is_err() {
                 return Err("a worker thread could not be started".into());
             }
@@ -1710,6 +1712,8 @@ pub struct Par {
     stats: (u64, u64, Option<String>),
     /// milliseconds: before the first parallel level, in the workers, in the merge
     times: (f64, f64, f64),
+    /// per worker, over all its engines (EVERYSTATE_PAR_DEBUG)
+    busy: Vec<Arc<Busy>>,
 }
 
 /// Called once before the search loop.
@@ -1721,8 +1725,9 @@ pub fn prepare(ck: &mut Checker) {
         if cfg.workers > 1 {
             let t0 = ck.t_start;
             // (the workers load the specification while the first levels are searched sequentially)
-            let starting = Engine::spawn(&cfg, flags_of(ck)).ok();
-            ck.par = Some(Box::new(Par { cfg, engine: None, starting, store: vec![], next: None, de: RefCell::new(De::default()), dict: Arc::new(Dict::new()), t0, off: false, strikes: 0, stats: (0, 0, None), times: (0.0, 0.0, 0.0) }));
+            let busy: Vec<Arc<Busy>> = (0..cfg.workers).map(|_| Arc::default()).collect();
+            let starting = Engine::spawn(&cfg, flags_of(ck), &busy).ok();
+            ck.par = Some(Box::new(Par { cfg, engine: None, starting, store: vec![], next: None, de: RefCell::new(De::default()), dict: Arc::new(Dict::new()), t0, off: false, strikes: 0, stats: (0, 0, None), times: (0.0, 0.0, 0.0), busy }));
             ck.level_end = ck.head;
         }
     }
@@ -1779,8 +1784,15 @@ pub fn finish(ck: &mut Checker) {
             eprintln!("par cpu: {:.0} ms main thread, {:.0} ms other threads", main, all - main);
             eprintln!("par: {} levels, {} of {} states expanded by workers, {} handed back{}", par.stats.0, par.stats.1, ck.head, par.strikes, par.stats.2.as_ref().map_or(String::new(), |w| format!("; stopped: {}", w)));
             eprintln!("par times: {:.0} ms before, {:.0} ms workers, {:.0} ms merge, {:.0} ms total", par.times.0, par.times.1, par.times.2, ck.ev.host.borrow().now_ms() - par.t0);
+            if par.stats.0 > 0 {
+                for b in &par.busy {
+                    let (ns, n) = (b.ns.load(Ordering::Relaxed), b.states.load(Ordering::Relaxed));
+                    eprintln!("par: worker: {:.1} ms on levels, {} states, {:.0} ns per state", ns as f64 / 1e6, n, ns as f64 / n.max(1) as f64);
+                }
+            }
         }
         par.engine = None;
+        par.starting = None;
         if ck.opts.record_graph {
             par.materialize(ck, 0);
             par.store = vec![];
@@ -1927,7 +1939,7 @@ impl Par {
             let ts = ck.ev.host.borrow().now_ms();
             let started = match self.starting.take() {
                 Some(e) => Ok(e),
-                None => Engine::spawn(&self.cfg, flags_of(ck)),
+                None => Engine::spawn(&self.cfg, flags_of(ck), &self.busy),
             }
             .and_then(Engine::wait_ready);
             if std::env::var_os("EVERYSTATE_PAR_DEBUG").is_some() {
