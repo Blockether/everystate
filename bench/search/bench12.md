@@ -37,4 +37,3 @@ Medians of 3 runs per cell. Ratio = base / build (above 1: faster than base).
 | MCbtree | 374,727 | 1.71 | 12.01 | 429 | 1.49 | 1.15x | 10.50 | 1.14x | 438 |
 | GameOfLife | 65,536 | 7.27 | 7.26 | 32 | 1.19 | 6.13x | 9.12 | 0.80x | 113 |
 | **total** |  | 16.88 | 60.40 |  | 9.97 | 1.69x | 59.52 | 1.01x |  |
-

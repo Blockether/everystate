@@ -87,7 +87,7 @@ for (const w of workers) {
   }
   lines.push(`| ${row.join(" | ")} |`, "");
 }
-const md = lines.join("\n");
+const md = lines.join("\n").trimEnd();
 if (values.md) writeFileSync(values.md, md + "\n");
 else console.log(md);
 
