@@ -39,3 +39,36 @@ test('a step has the same name in the trace and in the dot graph', async () => {
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// Issue 55: the stand-in for `java tla2sany.SANY` printed nothing when a module had an error, and looked
+// only at the last file it was given.
+test('the SANY stand-in reports the errors of the first module that has one', async () => {
+  const fs = await import('node:fs'), os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-sany-'));
+  fs.writeFileSync(path.join(dir, 'Good.tla'), '---- MODULE Good ----\nx == 1\n====\n');
+  fs.writeFileSync(path.join(dir, 'Bad.tla'), '---- MODULE Bad ----\nx ==\n====\n');
+  fs.writeFileSync(path.join(dir, 'Sem.tla'), '---- MODULE Sem ----\nx == y\n====\n');
+  const sany = (...files: string[]) => spawnSync(bin, ['java', '-cp', 'tla2tools.jar', 'tla2sany.SANY', ...files], { cwd: dir, encoding: 'utf8' });
+  assert.deepEqual([sany('Good.tla').status, sany('Good.tla').stdout], [0, '']);
+  for (const [files, message] of [[['Bad.tla'], /line 3, col 1 of module Bad\n\*\*\* Errors: 1\n$/], [['Sem.tla'], /y.*\n\*\*\* Errors: 1\n$/], [['Bad.tla', 'Good.tla'], /module Bad/], [[], /^At least 1 filename is required\./]] as [string[], RegExp][]) {
+    const r = sany(...files);
+    assert.equal(r.status, 1, files.join(' '));
+    assert.match(r.stdout, message);
+  }
+  fs.rmSync(dir, { recursive: true });
+});
+
+// Issue 63: TLC prints the variables of a state in the order SANY's symbol table (a java.util.Hashtable)
+// enumerates them. Two variables in one bucket are ordered by when they entered it and by every time the
+// table grew since, not by their declaration: here `kind` comes before `cmds`, as TLC prints it.
+test('variables that share a hash bucket are printed in the order TLC prints them', async () => {
+  const fs = await import('node:fs'), os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-varorder-'));
+  const defs = Array.from({ length: 70 }, (_, i) => `D${i + 1} == ${i + 1}`).join('\n');
+  fs.writeFileSync(path.join(dir, 'VarOrder.tla'), `---- MODULE VarOrder ----\nEXTENDS Naturals\nVARIABLES cmds, kind\n${defs}\nInit == cmds = 0 /\\ kind = 0\nNext == cmds' = (cmds + 1) % 3 /\\ kind' = cmds\nInv == cmds < 2\n====\n`);
+  fs.writeFileSync(path.join(dir, 'VarOrder.cfg'), 'INIT Init\nNEXT Next\nINVARIANT Inv\n');
+  const r = spawnSync(bin, ['VarOrder.tla'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 12);
+  assert.match(r.stdout, /State 1: <Initial predicate>\n\/\\ kind = 0\n\/\\ cmds = 0\n/);
+  fs.rmSync(dir, { recursive: true });
+});

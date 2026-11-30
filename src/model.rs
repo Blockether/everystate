@@ -53,6 +53,9 @@ pub struct Model {
     pub check_deadlock: bool,
 }
 
+/// The standard modules TLC loads whatever the specification extends.
+const ALWAYS_LOADED: [&str; 6] = ["Naturals", "Integers", "Sequences", "FiniteSets", "TLC", "TLCExt"];
+
 fn config_err<T>(msg: String) -> R<T> {
     err("config", msg)
 }
@@ -342,7 +345,9 @@ pub fn build_model(root_name: &str, resolve: SourceResolver, cfg: &Config, host:
     // ---- constants ----
     for c in &cfg.constants {
         let scope = match &c.module {
-            Some(m) => loader.modules.get(&name(m)).cloned(),
+            // `X <- [M]Def`: TLC always has these standard modules in its module table, also when the
+            // specification reaches them only through another one (Naturals through Integers)
+            Some(m) => loader.modules.get(&name(m)).or_else(|| loader.builtins.get(&name(m)).filter(|_| c.subst.is_some() && ALWAYS_LOADED.contains(&m.as_str()))).cloned(),
             None => Some(root.clone()),
         };
         let s = match scope.and_then(|sc| sc.syms.get(name(&c.name))) {
@@ -769,7 +774,37 @@ fn java_hash(s: &str) -> i64 {
     (h & 0x7fffffff) as i64
 }
 pub fn tlc_variable_order(root: &ModuleInfo) -> Vec<&'static Decl> {
-    let mut count = 72usize; // built-in operators in SANY's initial context
+    // SANY keeps the symbols of the module in a java.util.Hashtable, and TLC lists the variables in the
+    // order that table enumerates them. Replay how the table is filled, keeping only the variables: a
+    // symbol goes to the head of its bucket's chain, and when the table is three quarters full it grows
+    // to 2n+1 buckets, re-inserting from the last bucket to the first and each chain from its head.
+    // (`chains[b]` holds a chain with its head last.)
+    struct Table {
+        cap: usize,
+        count: usize,
+        chains: Vec<Vec<&'static Decl>>,
+    }
+    impl Table {
+        fn put(&mut self, var: Option<&'static Decl>) {
+            if self.count >= self.cap * 3 / 4 {
+                self.cap = self.cap * 2 + 1;
+                let old = std::mem::replace(&mut self.chains, vec![vec![]; self.cap]);
+                for chain in old.into_iter().rev() {
+                    for d in chain.into_iter().rev() {
+                        self.chains[(java_hash(&d.name.to_string()) % self.cap as i64) as usize].push(d);
+                    }
+                }
+            }
+            if let Some(d) = var {
+                self.chains[(java_hash(&d.name.to_string()) % self.cap as i64) as usize].push(d);
+            }
+            self.count += 1;
+        }
+    }
+    let mut t = Table { cap: 11, count: 0, chains: vec![vec![]; 11] };
+    for _ in 0..72 {
+        t.put(None); // built-in operators in SANY's initial context
+    }
     let mut std: Vec<Name> = vec![];
     let mut seen: HashSet<usize> = HashSet::new();
     for (_, sym) in &root.syms.items {
@@ -781,22 +816,25 @@ pub fn tlc_variable_order(root: &ModuleInfo) -> Vec<&'static Decl> {
             continue;
         }
         match sym {
+            // the symbols of a standard module come in together, where its first one is met
             Sym::Def(d) if d.builtin.get().is_some() && std_symbols(&d.module.to_string()).is_some() => {
                 if !std.contains(&d.module) {
                     std.push(d.module);
+                    for _ in 0..std_symbols(&d.module.to_string()).unwrap() {
+                        t.put(None);
+                    }
                 }
             }
-            _ => count += 1,
+            Sym::Decl(d) if d.is_var => t.put(Some(*d)),
+            _ => t.put(None),
         }
     }
-    for m in std {
-        count += std_symbols(&m.to_string()).unwrap();
+    // the table is enumerated from the last bucket and from each chain's head, and TLC reverses that
+    let mut v: Vec<&'static Decl> = t.chains.into_iter().flatten().collect();
+    for d in &root.vars {
+        if !v.iter().any(|x| std::ptr::eq(*x, *d)) {
+            v.push(*d);
+        }
     }
-    let mut cap = 11usize;
-    while count > cap * 3 / 4 {
-        cap = cap * 2 + 1;
-    }
-    let mut v: Vec<(i64, usize, &'static Decl)> = root.vars.iter().enumerate().map(|(i, d)| (java_hash(&d.name.to_string()) % cap as i64, i, *d)).collect();
-    v.sort_by_key(|x| (x.0, x.1));
-    v.into_iter().map(|x| x.2).collect()
+    v
 }
