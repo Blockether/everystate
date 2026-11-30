@@ -163,6 +163,59 @@ MCLamportMutex 0.97x; MCBakery 1.05x); on 8 workers 16.88 s before, 9.97 s after
 **The 125 Feynman configurations** (`scripts/bench/feynman-bench.ts`, CPU ms, median of 5): 1,708 ms before,
 1,184 ms after (1.44x), 0 disagreements (`bench/search/corpus125/`).
 
+## The id-native engine core (2026-11-30)
+
+A step-cache hit is integer work: an action's top runs on the state's ids, a successor's fingerprint
+comes from the cache entry before the successor is built, and parallel levels are expanded on ids and
+decided by the workers in a one-worker run's order. Design, validation and every number in
+[`docs/rfds/RFD0002-id-native-engine.md`](docs/rfds/RFD0002-id-native-engine.md). Apple M1 Max (8
+performance + 2 efficiency cores, 64 GB), idle; whole processes, builds interleaved round by round;
+raw runs in `bench/search/rfd2-*.json`, full tables (wall, CPU and RSS of every build) and charts
+generated from them (`bench/search/rfd2-*.md`, `.svg`). Builds: 68d7036 (0.4.3), 5fc002c (RFD0001
+rebased onto it) and ef838d1 (RFD0002). The section above was measured on another machine, against 0.4.1.
+
+**The five larger models** (CPU seconds on 1 worker, wall seconds on 8; median of 5; ratio = 0.4.3 /
+RFD0002)
+
+| model | distinct | 1 worker CPU s: 0.4.3 | RFD0001 | RFD0002 | ratio | 8 workers wall s: 0.4.3 | RFD0001 | RFD0002 | ratio | RSS MB 1 worker | RSS MB 8 workers |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| OrSet-fixed-f1 | 129,242 | 0.415 | 0.167 | 0.115 | 3.60x | 0.165 | 0.076 | 0.052 | 3.15x | 82 → 26 | 119 → 134 |
+| OrSet-fixed-f4 | 524,832 | 1.76 | 0.625 | 0.422 | 4.17x | 0.483 | 0.233 | 0.140 | 3.45x | 314 → 78 | 314 → 211 |
+| ReadRepair-fixed-f6 | 383,579 | 1.50 | 0.743 | 0.359 | 4.17x | 0.351 | 0.197 | 0.114 | 3.09x | 204 → 60 | 210 → 151 |
+| LostUpdate-fixed-f6 | 420,646 | 1.24 | 0.567 | 0.343 | 3.61x | 0.295 | 0.175 | 0.102 | 2.90x | 201 → 57 | 161 → 147 |
+| LeaseLock-fixed-f5 | 122,728 | 0.362 | 0.175 | 0.109 | 3.32x | 0.128 | 0.063 | 0.041 | 3.10x | 68 → 27 | 74 → 101 |
+| **total** | | 5.27 | 2.28 | 1.35 | 3.91x | 1.42 | 0.744 | 0.449 | 3.17x | | |
+
+![five larger models, 1 worker](bench/search/rfd2-large5-w1.svg)
+![five larger models, 8 workers](bench/search/rfd2-large5-w8.svg)
+
+**The 12 tlaplus/Examples models of the tables above** (wall seconds, median of 3)
+
+| model | distinct | 1 worker wall s: 0.4.3 | RFD0001 | RFD0002 | ratio | 8 workers wall s: 0.4.3 | RFD0001 | RFD0002 | ratio | RSS MB 1 worker | RSS MB 8 workers |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| TCommit | 34 | 0.004 | 0.004 | 0.004 | 1.03x | 0.003 | 0.003 | 0.004 | 0.71x | 5 → 11 | 5 → 23 |
+| ACP_SB_TLC | 54,944 | 0.165 | 0.153 | 0.159 | 1.04x | 0.094 | 0.058 | 0.042 | 2.25x | 22 → 16 | 44 → 92 |
+| StaleShrinkV6Wait2x | 43,348 | 0.161 | 0.164 | 0.165 | 0.97x | 0.096 | 0.062 | 0.045 | 2.13x | 23 → 17 | 39 → 91 |
+| Barriers | 29,279 | 1.10 | 1.11 | 1.11 | 0.99x | 0.305 | 0.273 | 0.268 | 1.14x | 15 → 23 | 45 → 112 |
+| SimpleRegular | 277,726 | 2.10 | 2.18 | 1.55 | 1.36x | 0.659 | 0.514 | 0.339 | 1.94x | 156 → 60 | 140 → 200 |
+| Paxos | 1,207 | 0.489 | 0.495 | 0.500 | 0.98x | 0.186 | 0.194 | 0.193 | 0.96x | 46 → 53 | 131 → 191 |
+| VoteProof | 6,962 | 4.17 | 4.19 | 4.17 | 1.00x | 0.804 | 0.808 | 0.806 | 1.00x | 10 → 16 | 42 → 100 |
+| MCNanoMedium | 530,587 | 9.64 | 9.76 | 9.74 | 0.99x | 1.76 | 1.52 | 1.53 | 1.15x | 609 → 632 | 444 → 448 |
+| MCBakery | 655,200 | 5.15 | 4.81 | 4.44 | 1.16x | 2.34 | 2.29 | 2.25 | 1.04x | 211 → 197 | 374 → 443 |
+| MCLamportMutex | 724,274 | 5.52 | 5.65 | 5.75 | 0.96x | 1.02 | 0.946 | 0.925 | 1.10x | 528 → 601 | 240 → 266 |
+| MCbtree | 374,727 | 7.39 | 7.28 | 7.01 | 1.05x | 1.43 | 1.20 | 1.14 | 1.26x | 188 → 78 | 431 → 157 |
+| GameOfLife | 65,536 | 7.10 | 7.20 | 7.20 | 0.99x | 7.10 | 1.01 | 1.00 | 7.08x | 32 → 41 | 32 → 198 |
+| **total** | | 42.99 | 42.99 | 41.79 | 1.03x | 15.79 | 8.88 | 8.54 | 1.85x | | |
+
+![12 models, 1 worker](bench/search/rfd2-bench12-w1.svg)
+![12 models, 8 workers](bench/search/rfd2-bench12-w8.svg)
+
+What it costs: models where the step cache does not pay are up to 4 % slower on one worker
+(MCLamportMutex 5.52 → 5.75 s; StaleShrinkV6Wait2x, Paxos 2–3 %); with `-workers 8`, a model of under
+about 25,000 states runs no faster than on one worker, with 4× its CPU and 70 MB more peak memory
+(LeaseLock-fixed-f1: 0.018 s, 0.070 s CPU, 85 MB; eleven smaller Feynman configurations in
+`bench/search/rfd2-large11.md`).
+
 ## Machine and versions
 
 - Intel Xeon @ 2.10 GHz, 4 cores (1 thread per core), 15 GB RAM, Linux 6.18 (Firecracker VM), shared

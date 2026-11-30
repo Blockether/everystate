@@ -11,6 +11,12 @@
 This RFD records a change that is already implemented. It says what the search does now and why,
 and what it measured. It is not a proposal for a redesign.
 
+The measurements below were taken on the branch as it was then, against 28fd7c5 (0.4.1). The branch
+was later rebased onto 68d7036 (0.4.3), where it is one commit, and RFD0002 builds on it; RFD0002's
+Results measure both against 68d7036. Since 0.4.3 checks temporal properties during the search, a
+level whose merge must make those checks between two states is merged at its end only, one state at
+a time (`Par::merge_checked`); the early merge below applies to every other level.
+
 ## Summary
 
 Every distinct value the search keeps is stored once, in a per-thread table, and has a small
