@@ -72,3 +72,28 @@ test('variables that share a hash bucket are printed in the order TLC prints the
   assert.match(r.stdout, /State 1: <Initial predicate>\n\/\\ kind = 0\n\/\\ cmds = 0\n/);
   fs.rmSync(dir, { recursive: true });
 });
+
+// Issue 51: IOSerialize / IODeserialize with compression (what TLC's own trace files use). The file
+// everystate writes is read by gzip, and files compressed by zlib at each level, in two members and with
+// bytes after the last one are read as java.util.zip.GZIPInputStream reads them.
+test('IOSerialize and IODeserialize write and read gzip', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), zlib = await import('node:zlib');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-gzip-'));
+  const spec = (name: string, assume: string) => {
+    fs.writeFileSync(path.join(dir, name + '.tla'), `---- MODULE ${name} ----\nEXTENDS Naturals, Sequences, IOUtils\nV == [i \\in 1..3000 |-> [id |-> i, name |-> "abc", s |-> {i, i + 1, i % 7}, t |-> <<i % 5, "x">>]]\nASSUME ${assume}\nVARIABLE x\nInit == x = 0\nNext == x' = x\n====\n`);
+    fs.writeFileSync(path.join(dir, name + '.cfg'), 'INIT Init\nNEXT Next\n');
+    return spawnSync(bin, [name + '.tla'], { cwd: dir, encoding: 'utf8' });
+  };
+  assert.equal(spec('W', 'IOSerialize(V, "raw.bin", FALSE) /\\ IOSerialize(V, "own.bin", TRUE) /\\ IOSerialize(<<>>, "empty.bin", TRUE) /\\ IODeserialize("own.bin", TRUE) = V /\\ IODeserialize("empty.bin", TRUE) = <<>>').status, 0);
+  const raw = fs.readFileSync(path.join(dir, 'raw.bin'));
+  assert.deepEqual(zlib.gunzipSync(fs.readFileSync(path.join(dir, 'own.bin'))), raw);
+  for (const level of [0, 1, 9]) fs.writeFileSync(path.join(dir, `l${level}.bin`), zlib.gzipSync(raw, { level }));
+  fs.writeFileSync(path.join(dir, 'fixed.bin'), zlib.gzipSync(raw, { strategy: zlib.constants.Z_FIXED }));
+  fs.writeFileSync(path.join(dir, 'two.bin'), Buffer.concat([zlib.gzipSync(raw.subarray(0, 1000)), zlib.gzipSync(raw.subarray(1000)), Buffer.from('\0\0junk')]));
+  assert.equal(spec('R', '\\A f \\in {"l0.bin", "l1.bin", "l9.bin", "fixed.bin", "two.bin"} : IODeserialize(f, TRUE) = V').status, 0);
+  fs.writeFileSync(path.join(dir, 'cut.bin'), zlib.gzipSync(raw).subarray(0, 5000));
+  const cut = spec('Cut', 'IODeserialize("cut.bin", TRUE) = V');
+  assert.equal(cut.status, 10);
+  assert.match(cut.stdout, /IODeserialize: cut\.bin: Unexpected end of ZLIB input stream/);
+  fs.rmSync(dir, { recursive: true });
+});
