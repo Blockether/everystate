@@ -49,7 +49,7 @@ def quiet():
     me = {os.getpid(), os.getppid()}
     while True:
         p = subprocess.run(['pgrep', '-fa', 'cargo|rustc|everystate|java|node scripts'], capture_output=True, text=True).stdout
-        others = [l for l in p.splitlines() if int(l.split()[0]) not in me and 'pgrep' not in l and 'bench-store.py' not in l]
+        others = [l for l in p.splitlines() if int(l.split()[0]) not in me and 'pgrep' not in l and 'bench-store.py' not in l and 'shell-snapshots' not in l]
         if not others:
             return
         sys.stderr.write('waiting, the machine is busy: %s\n' % others[0][:100])
@@ -84,6 +84,7 @@ def run(part, model, variant, i, binary, env):
     m = re.search(r'store: (.*)', err)
     if m:
         rec['store'] = dict(kv.split('=') for kv in m.group(1).split())
+    rec['reads'] = num(r'store at exit: chunks_read=(\d+)', err)
     rec['save'] = [dict(kv.split('=') for kv in l.split()) for l in re.findall(r'save: (.*)', err)]
     open(OUT, 'a').write(json.dumps(rec) + '\n')
     sys.stderr.write('%s %s %s #%d: %.2fs cpu %.2fs %.0f MB distinct=%s %s\n' % (part, model[0], variant, i, wall, rec['cpu'], rec['rss'], rec['distinct'], m.group(1) if m else ''))
@@ -104,9 +105,9 @@ def rounds(part, variants, runs, models=models):
 if PART in ('stores', 'live'):
     V = [('mem', BIN, store('mem')), ('bin', BIN, store('bin')), ('json', BIN, store('json')), ('sqlite', BIN, store('sqlite'))]
     if PART == 'live':  # many chunks, so that reading out of order has to fetch them
-        V.append(('bin, 1 MB chunks', BIN, store('bin', EVERYSTATE_STORE_CHUNK_MB='1')))
-    r = rounds(PART, V, RUNS)
-    print('| model | distinct | store | wall s | states/s | slowdown | peak RSS MB | RSS saved | disk MB | bytes/state | counts agree |\n|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---|')
+        V += [('bin, %g MB chunks' % mb, BIN, store('bin', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (1, 0.1)]
+    r = rounds(PART + '2', V, RUNS)
+    print('| model | distinct | store | wall s | states/s | slowdown | peak RSS MB | RSS saved | disk MB | bytes/state | chunks read back | counts agree |\n|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|')
     for m in models:
         base = r[(m[0], 'mem')]
         for v in V:
@@ -115,8 +116,8 @@ if PART in ('stores', 'live'):
             bw, brss = med([a['wall'] for a in base]), max(a['rss'] for a in base)
             disk = int(x[0].get('store', {}).get('disk_bytes', 0))
             same = all((a['distinct'], a['generated'], a['rc']) == (base[0]['distinct'], base[0]['generated'], base[0]['rc']) for a in x)
-            print('| %s | %d | %s | %.2f | %d | %s | %.0f | %s | %s | %s | %s |' % (m[0], d, v[0], w, d / w, '%.2fx' % (w / bw) if v[0] != 'mem' else '', rss,
-                  '%.0f%%' % (100 * (1 - rss / brss)) if v[0] != 'mem' else '', '%.1f' % (disk / 1e6) if disk else '', '%.0f' % (disk / d) if disk else '', 'yes' if same else 'NO'))
+            print('| %s | %d | %s | %.2f | %d | %s | %.0f | %s | %s | %s | %s | %s |' % (m[0], d, v[0], w, d / w, '%.2fx' % (w / bw) if v[0] != 'mem' else '', rss,
+                  '%.0f%%' % (100 * (1 - rss / brss)) if v[0] != 'mem' else '', '%.1f' % (disk / 1e6) if disk else '', '%.0f' % (disk / d) if disk else '', x[0]['reads'] if disk else '', 'yes' if same else 'NO'))
 elif PART == 'iface':
     V = [('origin/main', BASE, {}), ('branch, memory', PLAIN, {}), ('branch, memory, sqlite feature built in', BIN, {})]
     r = rounds('iface', V, max(RUNS, 5))
@@ -129,22 +130,24 @@ elif PART == 'iface':
     print('| **total** | %s | %.3f | |' % (' | '.join('%.2f' % x for x in tot), tot[1] / tot[0]))
 elif PART == 'chunk':
     big = [m for m in MODELS if m[0] == (ONLY or BIGGEST)]
-    V = [('bin %g MB' % mb, BIN, store('bin', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (1, 4, 16, 32, 64)]
-    V += [('bin 32 MB, no copying from the parent', BIN, store('bin', EVERYSTATE_STORE_DELTA='0'))]
-    V += [('sqlite, %g MB per transaction' % mb, BIN, store('sqlite', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (1, 4)]
-    r = rounds('chunk', V, RUNS, big)
+    V = [('bin %g MB' % mb, BIN, store('bin', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (1, 4, 8, 16, 32, 64)]
+    V += [('bin 16 MB, no copying from the parent', BIN, store('bin', EVERYSTATE_STORE_CHUNK_MB='16', EVERYSTATE_STORE_DELTA='0'))]
+    V += [('sqlite, %g MB per transaction' % mb, BIN, store('sqlite', EVERYSTATE_STORE_CHUNK_MB=str(mb))) for mb in (4,)]
+    r = rounds('chunk2', V, RUNS, big)
     print('| %s | wall s | cpu s | peak RSS MB | chunks | chunks read back | s in file I/O | disk MB |\n|---|---:|---:|---:|---:|---:|---:|---:|' % big[0][0])
     for v in V:
         x = r[(big[0][0], v[0])]
         s = x[0]['store']
         print('| %s | %.2f | %.2f | %.0f | %s | %s | %.2f | %.1f |' % (v[0], med([a['wall'] for a in x]), med([a['cpu'] for a in x]), max(a['rss'] for a in x), s['chunks'], s['chunks_read'], med([float(a['store']['io_s']) for a in x]), int(s['disk_bytes']) / 1e6))
 elif PART == 'save':
-    V = [('search only', BIN, {}), ('save', BIN, dict(EVERYSTATE_STORE_SAVE='bin,json,sqlite'))]
-    r = rounds('save', V, RUNS)
-    print('| model | distinct | search s | format | write s | read s | MB | bytes/state | read back equal |\n|---|---:|---:|---|---:|---:|---:|---:|---|')
+    # one process per format: the first to read a run back pays for the memory, which the next would get for nothing
+    V = [('search only', BIN, {})] + [('save ' + k, BIN, dict(EVERYSTATE_STORE_SAVE=k)) for k in ('bin', 'json', 'sqlite')]
+    r = rounds('save1', V, RUNS)
+    print('| model | distinct | search s | search RSS MB | format | write s | read s | MB | bytes/state | RSS MB with all states read back | read back equal |\n|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---|')
     for m in models:
-        x = r[(m[0], 'save')]
-        for k in range(len(x[0]['save'])):
-            s = [a['save'][k] for a in x]
-            print('| %s | %d | %.2f | %s | %.2f | %.2f | %.1f | %.0f | %s |' % (m[0], x[0]['distinct'], med([a['wall'] for a in r[(m[0], 'search only')]]), s[0]['kind'], med([float(a['write_s']) for a in s]), med([float(a['read_s']) for a in s]),
-                  int(s[0]['disk_bytes']) / 1e6, int(s[0]['disk_bytes']) / x[0]['distinct'], 'yes' if all(a['read_back_equal'] == 'true' for a in s) else 'NO'))
+        for v in V[1:]:
+            x = r[(m[0], v[0])]
+            s = [a['save'][0] for a in x]
+            so = r[(m[0], 'search only')]
+            print('| %s | %d | %.2f | %.0f | %s | %.2f | %.2f | %.1f | %.0f | %.0f | %s |' % (m[0], x[0]['distinct'], med([a['wall'] for a in so]), max(a['rss'] for a in so), s[0]['kind'], med([float(a['write_s']) for a in s]), med([float(a['read_s']) for a in s]),
+                  int(s[0]['disk_bytes']) / 1e6, int(s[0]['disk_bytes']) / x[0]['distinct'], max(a['rss'] for a in x), 'yes' if all(a['read_back_equal'] == 'true' for a in s) else 'NO'))

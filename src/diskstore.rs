@@ -524,10 +524,11 @@ impl Backend for Sqlite {
         tx.commit().expect("store: sqlite commit");
         self.batches += 1;
     }
-    fn load(&mut self, i: usize, _seq: bool) -> Chunk {
-        let mut c = Chunk::new(i - i % ROWS);
+    fn load(&mut self, i: usize, seq: bool) -> Chunk {
+        // in queue order a range of rows, out of order the one row
+        let mut c = Chunk::new(if seq { i - i % ROWS } else { i });
         let mut sel = self.db.prepare_cached("SELECT data FROM states WHERE id >= ?1 AND id < ?2 ORDER BY id").expect("store: sqlite");
-        let mut rows = sel.query(rusqlite::params![c.base as i64, (c.base + ROWS) as i64]).expect("store: sqlite select");
+        let mut rows = sel.query(rusqlite::params![c.base as i64, (c.base + if seq { ROWS } else { 1 }) as i64]).expect("store: sqlite select");
         while let Some(r) = rows.next().expect("store: sqlite select") {
             c.bytes.extend_from_slice(r.get_ref(0).unwrap().as_blob().unwrap());
             c.offs.push(c.bytes.len() as u32);
@@ -573,8 +574,13 @@ pub struct DiskStore {
 }
 
 static DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// chunks (or ranges of rows) read back by this process
+static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// Removes the directories of this process's stores (called before the process exits).
 pub fn cleanup() {
+    if std::env::var_os("EVERYSTATE_STORE_STATS").is_some() && std::env::var_os("EVERYSTATE_STORE").is_some() {
+        eprintln!("store at exit: chunks_read={}", READS.load(std::sync::atomic::Ordering::Relaxed));
+    }
     if std::env::var_os("EVERYSTATE_STORE_KEEP").is_none() {
         for d in DIRS.lock().unwrap().drain(..) {
             let _ = std::fs::remove_dir_all(d);
@@ -608,7 +614,7 @@ impl DiskStore {
     fn new(kind: &'static str, dir: &Path, nvars: usize, manifest: Option<&str>) -> DiskStore {
         let codec = if kind == "json" { Codec::Json } else { Codec::Bin };
         // defaults chosen by measurement (bench/store.md)
-        let mb = std::env::var("EVERYSTATE_STORE_CHUNK_MB").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(if kind == "sqlite" { 4.0 } else { 32.0 });
+        let mb = std::env::var("EVERYSTATE_STORE_CHUNK_MB").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(if kind == "sqlite" { 4.0 } else { 16.0 });
         let (_, states, chunks) = manifest.map_or((0, 0, vec![]), read_manifest);
         let back: Box<dyn Backend> = match kind {
             #[cfg(feature = "sqlite")]
@@ -640,6 +646,7 @@ impl DiskStore {
         let r = f(&mut **self.back.borrow_mut());
         let (s, n) = self.io.get();
         self.io.set((s + t.elapsed().as_secs_f64(), n + reads));
+        READS.fetch_add(reads, std::sync::atomic::Ordering::Relaxed);
         r
     }
     /// The record of state `i`.
@@ -669,9 +676,11 @@ impl DiskStore {
     }
     fn seal(&mut self) {
         if self.tail.n() > 0 {
-            let next = Chunk::new(self.len());
-            let full = std::mem::replace(&mut self.tail, next);
-            self.timed(0, |b| b.put(&full));
+            self.timed(0, |b| b.put(&self.tail));
+            // the buffer is used again: a fresh one per chunk costs its growth and its page faults
+            self.tail.base += self.tail.n();
+            self.tail.offs.truncate(1);
+            self.tail.bytes.clear();
         }
     }
     fn disk_bytes(&self) -> u64 {
