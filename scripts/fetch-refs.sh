@@ -54,7 +54,12 @@ git_ref() {
   else
     git init -q "$dir" && git -C "$dir" remote add origin "$url" || { fail "$name" "git init"; return; }
   fi
-  if git -C "$dir" fetch -q --depth 1 origin "$commit" && git -C "$dir" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD \
+  # (the host sometimes answers a fetch with "429 too many requests": try again, a little later each time)
+  for wait in 0 15 45; do
+    sleep "$wait"
+    git -C "$dir" fetch -q --depth 1 origin "$commit" && break
+  done
+  if git -C "$dir" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD \
     && [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ]; then
     echo "fetched $name at $commit"
   else
