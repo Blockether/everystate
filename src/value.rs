@@ -377,6 +377,17 @@ impl SetV {
         Ok(self.cache.get().unwrap())
     }
 
+    /// The number of elements `compute` is about to build for this set of functions, set of records or
+    /// product (`what`), from the sizes of its components and before any of them is enumerated; None
+    /// when a component has no size (enumerating it then reports that). More than 50 million is an error.
+    fn enum_size(&self, what: &str) -> R<Option<usize>> {
+        match self.size() {
+            Ok(n) if n > 50_000_000 => eval_err(format!("Attempted to enumerate {} with {} elements; this is too large.", what, if n == i64::MAX { "more than 9e18".to_string() } else { n.to_string() })),
+            Ok(n) => Ok(Some(n as usize)),
+            Err(_) => Ok(None),
+        }
+    }
+
     fn compute(&self) -> R<Vec<Value>> {
         match &self.k {
             SetK::Enum(_) => unreachable!(),
@@ -409,6 +420,7 @@ impl SetV {
                 Ok(out)
             }
             SetK::FcnSet(dom, rng) => {
+                self.enum_size("a set of functions")?;
                 let d = dom.elems()?;
                 let r = rng.elems()?;
                 let n = d.len();
@@ -416,9 +428,6 @@ impl SetV {
                     return Ok(if n == 0 { vec![empty_tuple()] } else { vec![] });
                 }
                 let total = (r.len() as f64).powi(n as i32);
-                if total > 5e7 {
-                    return eval_err(format!("Attempted to enumerate a set of functions with {} elements; this is too large.", total));
-                }
                 let mut out = Vec::with_capacity(total as usize);
                 let mut idx = vec![0usize; n];
                 let shape = dom.fcn_shape()?;
@@ -441,11 +450,15 @@ impl SetV {
                 Ok(out) // odometer order over normalized components is already the normalized order
             }
             SetK::RecSet(names, sets) => {
+                let total = self.enum_size("a set of records")?;
+                if total == Some(0) {
+                    return Ok(vec![]);
+                }
                 let mut es = Vec::with_capacity(sets.len());
                 for s in sets {
                     es.push(s.elems()?);
                 }
-                let mut out = Vec::new();
+                let mut out = Vec::with_capacity(total.unwrap_or(0));
                 if es.iter().any(|e| e.is_empty()) {
                     return Ok(out);
                 }
@@ -470,11 +483,15 @@ impl SetV {
                 Ok(out) // odometer order over normalized components is already the normalized order
             }
             SetK::Cross(sets) => {
+                let total = self.enum_size("a Cartesian product")?;
+                if total == Some(0) {
+                    return Ok(vec![]);
+                }
                 let mut es = Vec::with_capacity(sets.len());
                 for s in sets {
                     es.push(s.elems()?);
                 }
-                let mut out = Vec::new();
+                let mut out = Vec::with_capacity(total.unwrap_or(0));
                 if es.iter().any(|e| e.is_empty()) {
                     return Ok(out);
                 }

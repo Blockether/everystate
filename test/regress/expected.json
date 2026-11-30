@@ -203,5 +203,20 @@
   "exit": 0,
   "generated": 3,
   "distinct": 3
+ },
+ "issue50-huge-record-set": {
+  "exit": 10,
+  "generated": null,
+  "distinct": null
+ },
+ "issue50-huge-product": {
+  "exit": 10,
+  "generated": null,
+  "distinct": null
+ },
+ "issue50-huge-empty-component": {
+  "exit": 0,
+  "generated": 2,
+  "distinct": 1
  }
 }

@@ -48,4 +48,8 @@ export const cases = [
   // issue 59: `X <- [M]Def` where the specification reaches the standard module M only through another one
   { name: 'issue59-scoped-override-of-a-module-reached-through-another', cfg: 'CONSTANT Nat <- [Naturals]MyNat\nSPECIFICATION Spec\nCHECK_DEADLOCK FALSE\n',
     tla: m('G', 'Integers', `---- MODULE Base ----\nEXTENDS Integers\nVARIABLES x\nSpec == x = 0 /\\ [][(x \\in Nat /\\ x' = x + 1)]_x\n====\nVARIABLES x\nF == INSTANCE Base\nSpec == F!Spec\nMyNat == 0..1`) },
+  // issue 50: a set of records or a product too large to build is an error, not an abort for lack of memory
+  // (TLC: exit 10, an assumption that cannot be evaluated), and one with an empty component is empty
+  ...[['record-set', '(CHOOSE r \\in [a: 1..1000, b: 1..1000, c: 1..1000] : r.a = 1).a = 1'], ['product', '(CHOOSE t \\in (1..1000) \\X (1..2000000) : t[1] = 1)[1] = 1'], ['empty-component', '\\A r \\in [a: {}, b: 1..1000000000] : r.b >= 1']]
+    .map(([n, e]) => ({ name: 'issue50-huge-' + n, cfg: 'INIT Init\nNEXT Next\n', tla: m('T', 'Naturals', `ASSUME ${e}\nVARIABLE x\nInit == x = 0\nNext == x' = x`) })),
 ];

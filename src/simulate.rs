@@ -19,7 +19,7 @@
 //! differ from Java TLC's, whose generator is not reproduced.
 use crate::ast::{Res, E};
 use crate::checker::*;
-use crate::cli::{exit_code, report, result_json_with, state_text, Reporter};
+use crate::cli::{report, result_json_with, state_text, Reporter};
 use crate::eval::*;
 use crate::intern::*;
 use crate::liveness::{check_postconditions, PreparedLiveness};
@@ -759,15 +759,7 @@ pub(crate) fn run_cli(rep: &Reporter, model: &Model, opts: &SimOptions, deadlock
     *rep.init_label.borrow_mut() = Some(init_label(model));
     let out = simulate(model, &opts, &mut CliSim { rep, json });
     let res = &out.result;
-    let code = if res.call_stack.is_some() {
-        75
-    } else if res.code == Some(2111) {
-        76
-    } else if res.code == Some(2404) {
-        10 // a false POSTCONDITION: TLC's exit status for it
-    } else {
-        exit_code(res.status)
-    };
+    let code = crate::cli::exit_of(res);
     if json {
         rep.host.print(&format!("{}\n", sim_json(model, &out, &opts, false)));
         return code;

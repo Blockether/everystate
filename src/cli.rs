@@ -162,6 +162,21 @@ pub(crate) fn exit_code(status: &str) -> i32 {
     }
 }
 
+/// TLC's exit status for the result of a run (EC.errorConstantToExitStatus).
+pub(crate) fn exit_of(res: &CheckResult) -> i32 {
+    if res.call_stack.is_some() {
+        return 75;
+    }
+    match res.code {
+        Some(2111) => 76,
+        // an assumption or postcondition that is false or cannot be evaluated
+        Some(2105 | 2404 | 2405 | 2780) => 10,
+        // TLC: a temporal counterexample completed during the search ends the run like an invariant violation
+        _ if res.finite => 12,
+        _ => exit_code(res.status),
+    }
+}
+
 fn arity1(a: &str) -> bool {
     matches!(
         a,
@@ -700,21 +715,13 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
     }
     if json {
         host.print(&format!("{}\n", result_json(&model, &res, false)));
-        return if res.finite { 12 } else { exit_code(res.status) };
+        return exit_of(&res);
     }
     if first {
         rep.msg(2189, 0, "Computing initial states...");
     }
     report(&rep, &model, &res, t0);
-    finish(if res.call_stack.is_some() {
-        75
-    } else if res.code == Some(2111) {
-        76
-    } else if res.finite {
-        12 // TLC: a temporal counterexample completed during the search ends the run like an invariant violation
-    } else {
-        exit_code(res.status)
-    })
+    finish(exit_of(&res))
 }
 
 /// ALIAS: the text TLC prints for a trace state when the configuration names an alias
