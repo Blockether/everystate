@@ -826,7 +826,11 @@ fn print_trace(rep: &Reporter, model: &Model, res: &CheckResult) {
                     _ => &t.state,
                 },
             };
-            let text = match alias_text(model, &t.state, nxt) {
+            // (TLCGet("level") in an ALIAS is the position of the state in the trace, as in TLC)
+            let level = model.ev.stats.level.replace(i as i64 + 1);
+            let alias = alias_text(model, &t.state, nxt);
+            model.ev.stats.level.set(level);
+            let text = match alias {
                 Ok(Some(x)) => x,
                 Ok(None) => state_text(model, &t.state),
                 Err((class, m)) => {

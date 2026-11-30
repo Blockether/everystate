@@ -97,3 +97,16 @@ test('IOSerialize and IODeserialize write and read gzip', async () => {
   assert.match(cut.stdout, /IODeserialize: cut\.bin: Unexpected end of ZLIB input stream/);
   fs.rmSync(dir, { recursive: true });
 });
+
+// Issue 52: TLCGet("level") in an ALIAS is the position of the state in the trace (it was the depth of
+// the search for every state, so an animation wrote all its frames to one file).
+test('TLCGet("level") in an ALIAS is the position of the state in the trace', async () => {
+  const fs = await import('node:fs'), os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-alias-'));
+  fs.writeFileSync(path.join(dir, 'Lvl.tla'), '---- MODULE Lvl ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\nNext == x\' = x + 1\nInv == x < 3\nAl == [x |-> x, level |-> TLCGet("level")]\n====\n');
+  fs.writeFileSync(path.join(dir, 'Lvl.cfg'), 'INIT Init\nNEXT Next\nINVARIANT Inv\nALIAS Al\n');
+  const r = spawnSync(bin, ['Lvl.tla'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 12);
+  assert.deepEqual([...r.stdout.matchAll(/level = (\d+)/g)].map(m => +m[1]), [1, 2, 3, 4]);
+  fs.rmSync(dir, { recursive: true });
+});

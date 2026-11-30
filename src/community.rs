@@ -1022,6 +1022,59 @@ fn env_record(v: &Value, op: &str) -> R<Vec<(String, String)>> {
         .collect())
 }
 
+fn svg_point(x: i32, y: i32) -> Value {
+    make_record(&[str_id("x"), str_id("y")], vec![Value::Int(x as i64), Value::Int(y as i64)])
+}
+/// SVG!SVGElemToString: `[name, attrs, children, innerText]` as `<name attrs>innerText children</name>`.
+/// The text of every element becomes a string of its own, children before their parent, as in TLC
+/// (which is what the order of strings depends on).
+fn svg_elem(ev: &Evaluator, elem: &Value) -> R<Value> {
+    let elem = unlazy(ev, elem)?;
+    let r = match &elem {
+        Value::Record(r) => r,
+        v => return fail(format!("An SVG element must be a record. Value given is:\n{}", fmt(v))),
+    };
+    let field = |f: &str| match r.get(str_id(f)) {
+        Some(v) => unlazy(ev, v),
+        None => fail(format!("An SVG element must have the field {}:\n{}", f, fmt(&elem))),
+    };
+    let text = |f: &str| match field(f)? {
+        Value::Str(s) => Ok(str_of(s)),
+        v => fail(format!("The field {} of an SVG element must be a string, but it is:\n{}", f, fmt(&v))),
+    };
+    let name = text("name")?;
+    let mut o = format!("<{}", name);
+    match field("attrs")? {
+        Value::Record(attrs) => {
+            for (n, v) in attrs.names.iter().zip(&attrs.vals) {
+                match v {
+                    Value::Str(s) => o += &format!(" {}='{}'", str_of(*n).replace('_', "-"), str_of(*s)),
+                    v => return fail(format!("The attribute {} of an SVG element must be a string, but it is:\n{}", str_of(*n), fmt(v))),
+                }
+            }
+        }
+        Value::Tuple(t) if t.is_empty() => {}
+        v => return fail(format!("Was unable to convert element to a record: {}", fmt(&v))),
+    }
+    o.push('>');
+    let children = match field("children")? {
+        Value::Tuple(t) => t.e.clone(),
+        Value::Record(c) => c.vals.clone(),
+        Value::Fcn(f) => f.vals.clone(),
+        v => return fail(format!("Was unable to convert element to a tuple or (function) record: {}", fmt(&v))),
+    };
+    let mut inner = String::new();
+    for c in &children {
+        if let Value::Str(s) = svg_elem(ev, c)? {
+            inner += &str_of(s);
+        }
+    }
+    o += &text("innerText")?.replace("<<", "&lt;&lt;").replace(">>", "&gt;&gt;");
+    o += &inner;
+    o += &format!("</{}>", name);
+    Ok(mk_str(&o))
+}
+
 pub fn overrides() -> Vec<Ov> {
     let mut v: Vec<Ov> = vec![];
     // FoldBag(op, base, bag): op(accumulator, element), once per copy, elements in normalized domain order.
@@ -1479,6 +1532,28 @@ pub fn overrides() -> Vec<Ov> {
             rows.push(make_fcn_from_pairs(pairs)?);
         }
         Ok(tuple_of(rows))
+    }));
+    // SVG (tlc2.overrides.SVG): an element as text, and two points computed in floating point.
+    v.push(("SVG", "SVGElemToString", 0, false, |ev, a| svg_elem(ev, &a[0])));
+    v.push(("SVG", "NodeOfRingNetwork", 0, false, |_, a| {
+        let n: Vec<f64> = (0..5).map(|i| int(&a[i], "NodeOfRingNetwork", i).map(|x| x as i32 as f64)).collect::<R<_>>()?;
+        let angle = (2.0 * std::f64::consts::PI / n[4]) * n[3];
+        Ok(svg_point((n[0] + n[2] * angle.cos()) as i32, (n[1] + n[2] * angle.sin()) as i32))
+    }));
+    v.push(("SVG", "PointOnLine", 0, false, |ev, a| {
+        let coord = |i: usize, f: &str| match unlazy(ev, &a[i])? {
+            Value::Record(r) => match r.get(str_id(f)) {
+                Some(Value::Int(x)) => Ok(*x as i32),
+                _ => arg_err(i, "PointOnLine", "record with the integer fields x and y", &a[i]),
+            },
+            _ => arg_err(i, "PointOnLine", "record with the integer fields x and y", &a[i]),
+        };
+        let seg = int(&a[2], "PointOnLine", 2)? as i32 as f64;
+        let on = |f: &str| -> R<i32> {
+            let (from, to) = (coord(0, f)?, coord(1, f)?);
+            Ok((from as f64 + to.wrapping_sub(from) as f64 / seg) as i32)
+        };
+        Ok(svg_point(on("x")?, on("y")?))
     }));
     v.push(("CSV", "CSVRecords", 0, false, |ev, a| {
         let path = string(&a[0], "CSVRecords", 0)?;
