@@ -1,4 +1,5 @@
-// Prints the Homebrew formula for a release.
+// Prints the Homebrew formula for a release. It has no `version` line: Homebrew reads the version from
+// the release URLs, and `brew audit --strict` (the tap's CI) reports an explicit one as redundant.
 // usage: node scripts/release/brew-formula.mjs <version> <dir with everystate-<platform>-<arch>.tar.gz>
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,7 +14,6 @@ const part = name => {
 process.stdout.write(`class Everystate < Formula
   desc "TLA+ model checker with a TLC-compatible command-line"
   homepage "https://github.com/mattzcarey/everystate"
-  version "${version}"
   license "MIT"
 
   on_macos do
