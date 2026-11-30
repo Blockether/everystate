@@ -218,5 +218,60 @@
   "exit": 0,
   "generated": 2,
   "distinct": 1
+ },
+ "issue45-filter-reads-state-through-let": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
+ },
+ "issue45-filter-reads-state-through-let-direct": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
+ },
+ "issue45-filter-reads-state-through-argument": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
+ },
+ "issue45-filter-reads-state-through-function-argument": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
+ },
+ "issue45-filter-reads-state-through-instance": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
+ },
+ "issue45-filter-reads-state-through-primed-argument": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
+ },
+ "issue45-filter-in-a-guard": {
+  "exit": 0,
+  "generated": 7,
+  "distinct": 6
+ },
+ "issue45-filter-assigned-to-a-variable": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
+ },
+ "issue58-initial-state-violation-before-a-failing-state": {
+  "exit": 12,
+  "generated": null,
+  "distinct": null
+ },
+ "issue58-initial-state-invariant-reads-what-init-set": {
+  "exit": 0,
+  "generated": 6,
+  "distinct": 3
+ },
+ "issue58-initial-state-invariant-fails-on-the-first": {
+  "exit": 12,
+  "generated": null,
+  "distinct": null
  }
 }

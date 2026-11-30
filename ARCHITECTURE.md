@@ -379,7 +379,11 @@ Where a rule was learned from a bug, the bug is named.
    93212bf; cases in `test/regress/cases.mjs`). First, making the set did not count as reading the state,
    so a definition or LET cell holding it was cached as a constant and reused in later states: missed and
    false invariant violations, wrong counts. Now `eval.rs` (`E::SetFilter`) bumps `st_touch` / `pr_touch`
-   by the level of the predicate at creation. Second, assigned to a variable, the set kept a reference to
+   by the level of the predicate at creation, and that level includes what the local names in the
+   predicate stand for when that is delayed (an operator argument, a LET definition, the substitution
+   of an instance: `delayed_level`; issue #45, where such a name read the state and the set was still
+   taken for a constant). A zero-argument definition is also cached only when its level is constant, as
+   TLC does. Second, assigned to a variable, the set kept a reference to
    the next-state buffer, which is blank again by the time the state is fingerprinted. Now every
    assignment to a variable goes through `Evaluator::settle`, which enumerates such sets; the compiled
    assignment paths call it too. If you add a way to assign a variable, call `settle`.

@@ -645,6 +645,82 @@ impl Evaluator {
         }
         eval_err(format!("Internal error: unbound local identifier {}", name))
     }
+    /// The level of what the names in `n` stand for in `ctx` where that is delayed: 0, 1 (it reads the
+    /// state) or 2 (the next state). `level_of` takes a local name for a constant, but an operator
+    /// argument, a LET definition and the substitution of an instance are expressions, evaluated when the
+    /// name is used and in the state the evaluator is in then. `seen`: the bindings already looked at.
+    fn delayed_level(&self, n: N, ctx: &C, seen: &mut Vec<usize>) -> i8 {
+        let mut l = 0;
+        if let E::App { name, r, .. } = &n.e {
+            match r.get() {
+                Res::Local => l = self.binding_level(*name, ctx, seen),
+                // inside an instance: a constant of the instantiated module, and the constants a definition
+                // of that module reaches, stand for the expressions substituted for them
+                Res::Decl(d) if !d.is_var => l = self.env_lookup(&base_of(ctx), d.name).map_or(0, |v| self.value_level(&v, seen)),
+                Res::Def(d) => {
+                    let base = base_of(ctx);
+                    if base.is_some() {
+                        let refs: Vec<Name> = crate::modules::decl_refs(d).borrow().iter().copied().collect();
+                        for nm in refs {
+                            l = l.max(self.env_lookup(&base, nm).map_or(0, |v| self.value_level(&v, seen)));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        crate::modules::for_children(n, &mut |c| {
+            if l < 2 {
+                l = l.max(self.delayed_level(c, ctx, seen));
+            }
+        });
+        l
+    }
+    fn binding_level(&self, name: Name, ctx: &C, seen: &mut Vec<usize>) -> i8 {
+        let mut head: Option<&Rc<Ctx>> = None;
+        let mut c = ctx.as_ref();
+        while let Some(x) = c {
+            if x.let_head {
+                head = Some(x);
+            }
+            if x.name == name {
+                return match &x.val {
+                    Bind::Val(v) => self.value_level(v, seen),
+                    Bind::LetLazy { body, .. } => self.node_level(body, &head.cloned(), Rc::as_ptr(x) as usize, seen),
+                    Bind::LetOp(d) => self.node_level(&d.body, &head.cloned(), Rc::as_ptr(x) as usize, seen),
+                    Bind::LetInst(_) => 2,
+                };
+            }
+            c = x.next.as_ref();
+        }
+        0 // bound inside the expression itself
+    }
+    fn value_level(&self, v: &Value, seen: &mut Vec<usize>) -> i8 {
+        match v {
+            Value::Thunk(lz) => self.node_level(lz.e, &lz.ctx, Rc::as_ptr(lz) as usize, seen),
+            Value::Closure(c) => self.node_level(c.body, &c.ctx, Rc::as_ptr(c) as usize, seen),
+            Value::LazyFcn(f) => self.node_level(f.node, &f.ctx, Rc::as_ptr(f) as usize, seen),
+            Value::DefRef(d) if d.base.is_some() => 2,
+            Value::DefRef(d) => crate::modules::def_level(d.def),
+            _ => 0,
+        }
+    }
+    /// The level of the delayed expression `n` in `ctx`, held by the binding or value at address `at`.
+    fn node_level(&self, n: N, ctx: &C, at: usize, seen: &mut Vec<usize>) -> i8 {
+        if seen.contains(&at) {
+            return 0; // counted where it was first met (a recursive LET operator meets itself)
+        }
+        if seen.len() >= 256 {
+            return 2;
+        }
+        seen.push(at);
+        let l = crate::modules::level_of(n);
+        if l < 2 {
+            l.max(self.delayed_level(n, ctx, seen))
+        } else {
+            l
+        }
+    }
     /// The binding of a local name as a value (LET definitions become thunks / closures).
     pub fn lookup_value(&self, ctx: &C, name: Name, n: Option<N>) -> R<Value> {
         Ok(match self.lookup(ctx, name)? {
@@ -1135,7 +1211,9 @@ impl Evaluator {
                 check_stack()?;
                 let (s0, p0) = (self.st_touch.get(), self.pr_touch.get());
                 let v = self.eval(body, &None)?;
-                if self.st_touch.get() == s0 && self.pr_touch.get() == p0 {
+                // (only a definition of constant level is a constant, as in TLC: reads that a delayed
+                // value will make later are not counted yet)
+                if self.st_touch.get() == s0 && self.pr_touch.get() == p0 && crate::modules::def_level(def) == 0 {
                     *def.cache.borrow_mut() = Some(v.clone());
                 }
                 return Ok(v);
@@ -1655,7 +1733,10 @@ impl Evaluator {
                     // The predicate is not evaluated now, so the reads it will make are not counted yet. Count
                     // them here: a cell or definition holding this set must not be taken for a constant (or for
                     // a value of this state alone, when the predicate has primes) and reused in another state.
-                    let lvl = crate::modules::level_of(pred);
+                    let mut lvl = crate::modules::level_of(pred);
+                    if lvl < 2 && ctx.is_some() {
+                        lvl = lvl.max(self.delayed_level(pred, ctx, &mut Vec::new()));
+                    }
                     if lvl > 0 {
                         self.lazy_made.set(self.lazy_made.get() + 1);
                     }

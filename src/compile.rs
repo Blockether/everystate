@@ -516,6 +516,10 @@ fn impure(n: N, seen: &mut HashSet<usize>) -> bool {
     }
     r
 }
+/// May evaluating `n` have an effect that a later evaluation could see (TLCSet, Print, a file, ...)?
+pub(crate) fn may_have_effect(n: N) -> bool {
+    impure(n, &mut HashSet::new())
+}
 fn impure_def(d: &'static Def, seen: &mut HashSet<usize>) -> bool {
     let d = d.over.get().unwrap_or(d);
     if !seen.insert(d as *const Def as usize) {
