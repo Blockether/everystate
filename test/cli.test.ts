@@ -57,3 +57,18 @@ test('the SANY stand-in reports the errors of the first module that has one', as
   }
   fs.rmSync(dir, { recursive: true });
 });
+
+// Issue 63: TLC prints the variables of a state in the order SANY's symbol table (a java.util.Hashtable)
+// enumerates them. Two variables in one bucket are ordered by when they entered it and by every time the
+// table grew since, not by their declaration: here `kind` comes before `cmds`, as TLC prints it.
+test('variables that share a hash bucket are printed in the order TLC prints them', async () => {
+  const fs = await import('node:fs'), os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-varorder-'));
+  const defs = Array.from({ length: 70 }, (_, i) => `D${i + 1} == ${i + 1}`).join('\n');
+  fs.writeFileSync(path.join(dir, 'VarOrder.tla'), `---- MODULE VarOrder ----\nEXTENDS Naturals\nVARIABLES cmds, kind\n${defs}\nInit == cmds = 0 /\\ kind = 0\nNext == cmds' = (cmds + 1) % 3 /\\ kind' = cmds\nInv == cmds < 2\n====\n`);
+  fs.writeFileSync(path.join(dir, 'VarOrder.cfg'), 'INIT Init\nNEXT Next\nINVARIANT Inv\n');
+  const r = spawnSync(bin, ['VarOrder.tla'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 12);
+  assert.match(r.stdout, /State 1: <Initial predicate>\n\/\\ kind = 0\n\/\\ cmds = 0\n/);
+  fs.rmSync(dir, { recursive: true });
+});
