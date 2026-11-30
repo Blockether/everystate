@@ -148,6 +148,14 @@ impl SetV {
     pub fn reducible(&self) -> bool {
         matches!(self.k, SetK::Enum(_) | SetK::Interval(..))
     }
+    /// Is the set finite? An enumerable set is, and so is the set of k-subsets of a finite set, which
+    /// is kept as it is and never enumerated.
+    pub fn finite(&self) -> bool {
+        match &self.k {
+            SetK::KSubset(_, b) => self.enumerable() || b.finite(),
+            _ => self.enumerable(),
+        }
+    }
     pub fn enumerable(&self) -> bool {
         match &self.k {
             SetK::Enum(_) | SetK::Interval(..) => true,
@@ -838,6 +846,10 @@ pub fn set_eq(a: &Rc<SetV>, b: &Rc<SetV>) -> R<bool> {
     if let (SetK::Interval(l1, h1), SetK::Interval(l2, h2)) = (&a.k, &b.k) {
         let (s1, s2) = ((h1 - l1 + 1).max(0), (h2 - l2 + 1).max(0));
         return Ok(s1 == s2 && (s1 == 0 || l1 == l2));
+    }
+    // SUBSET A = SUBSET B exactly when A = B: no need to build either (they may be too large to)
+    if let (SetK::Subset(x), SetK::Subset(y)) = (&a.k, &b.k) {
+        return set_eq(x, y);
     }
     let (ea, eb) = (a.enumerable(), b.enumerable());
     if !ea || !eb {
