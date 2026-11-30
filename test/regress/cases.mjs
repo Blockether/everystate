@@ -45,4 +45,7 @@ export const cases = [
   { name: 'labels-and-subexpression-selectors', file: 'Labels.tla', also: ['LabelsBase.tla'] },
   ...[['label-not-found', 'F == lab:: 1', 'F!other'], ['label-without-bound-identifier', 'F == \\A i \\in {1} : lab:: i = 1', 'F!lab'], ['selector-of-missing-operand', 'F == <<1, 2>>', 'F!3']]
     .map(([n, def, e]) => ({ name: n, cfg: 'INIT Init\nNEXT Next\n', tla: m('T', 'Naturals', `VARIABLE b\n${def}\nInit == b = ${e}\nNext == UNCHANGED b`) })),
+  // issue 59: `X <- [M]Def` where the specification reaches the standard module M only through another one
+  { name: 'issue59-scoped-override-of-a-module-reached-through-another', cfg: 'CONSTANT Nat <- [Naturals]MyNat\nSPECIFICATION Spec\nCHECK_DEADLOCK FALSE\n',
+    tla: m('G', 'Integers', `---- MODULE Base ----\nEXTENDS Integers\nVARIABLES x\nSpec == x = 0 /\\ [][(x \\in Nat /\\ x' = x + 1)]_x\n====\nVARIABLES x\nF == INSTANCE Base\nSpec == F!Spec\nMyNat == 0..1`) },
 ];

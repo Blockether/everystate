@@ -53,6 +53,9 @@ pub struct Model {
     pub check_deadlock: bool,
 }
 
+/// The standard modules TLC loads whatever the specification extends.
+const ALWAYS_LOADED: [&str; 6] = ["Naturals", "Integers", "Sequences", "FiniteSets", "TLC", "TLCExt"];
+
 fn config_err<T>(msg: String) -> R<T> {
     err("config", msg)
 }
@@ -342,7 +345,9 @@ pub fn build_model(root_name: &str, resolve: SourceResolver, cfg: &Config, host:
     // ---- constants ----
     for c in &cfg.constants {
         let scope = match &c.module {
-            Some(m) => loader.modules.get(&name(m)).cloned(),
+            // `X <- [M]Def`: TLC always has these standard modules in its module table, also when the
+            // specification reaches them only through another one (Naturals through Integers)
+            Some(m) => loader.modules.get(&name(m)).or_else(|| loader.builtins.get(&name(m)).filter(|_| c.subst.is_some() && ALWAYS_LOADED.contains(&m.as_str()))).cloned(),
             None => Some(root.clone()),
         };
         let s = match scope.and_then(|sc| sc.syms.get(name(&c.name))) {

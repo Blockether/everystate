@@ -198,5 +198,10 @@
   "exit": 150,
   "generated": null,
   "distinct": null
+ },
+ "issue59-scoped-override-of-a-module-reached-through-another": {
+  "exit": 0,
+  "generated": 3,
+  "distinct": 3
  }
 }
