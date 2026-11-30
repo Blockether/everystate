@@ -521,6 +521,8 @@ pub struct Evaluator {
     pair_seq: Cell<u64>,
     /// lazy filtered sets made so far whose predicate reads the state (see `settle`)
     pub lazy_made: Cell<u64>,
+    /// the argument of the last `TLCDefer` evaluated, not yet run (simulate.rs)
+    pub deferred: RefCell<Option<Value>>,
     pub pr_touch: Cell<u64>,
     pub call_depth: Cell<u32>,
     pub n_assigned: Cell<i64>, // number of target variables assigned during enumeration
@@ -573,6 +575,7 @@ impl Evaluator {
             pair: Cell::new((0, 0, 0)),
             pair_seq: Cell::new(0),
             lazy_made: Cell::new(0),
+            deferred: RefCell::new(None),
             pr_touch: Cell::new(0),
             call_depth: Cell::new(0),
             n_assigned: Cell::new(0),

@@ -69,4 +69,6 @@ export const cases = [
   // later state that cannot be computed, and an invariant sees what Init had done when the state was found
   ...[['violation-before-a-failing-state', 'Integers', 'x \\in {1, 2} /\\ (10 \\div (2 - x)) >= 0', 'x # 1'], ['invariant-reads-what-init-set', 'Integers, TLC', 'x \\in 1..3 /\\ TLCSet(1, x)', 'TLCGet(1) = x'], ['invariant-fails-on-the-first', 'Integers, TLC', 'x \\in 1..3 /\\ TLCSet(1, x)', 'TLCGet(1) = 3']]
     .map(([n, ext, init, inv]) => ({ name: 'issue58-initial-state-' + n, cfg: INV, tla: m('T', ext, `VARIABLE x\nInit == ${init}\nNext == UNCHANGED x\nInv == ${inv}`) })),
+  // issue 61: TLCFP gave 0 for every value, so an invariant comparing fingerprints never failed
+  { name: 'issue61-tlcfp-distinguishes-values', cfg: INV, tla: m('T', 'Naturals, TLC, TLCExt', "VARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == TLCFP(x) = TLCFP(0) /\\ TLCFP(<<x, 1>>) = TLCFP([i \\in 1..2 |-> IF i = 1 THEN x ELSE 1]) /\\ TLCFP(0..x) = TLCFP({i \\in {0, 1, 2} : i <= x})") },
 ];

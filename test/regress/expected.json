@@ -273,5 +273,10 @@
   "exit": 12,
   "generated": null,
   "distinct": null
+ },
+ "issue61-tlcfp-distinguishes-values": {
+  "exit": 12,
+  "generated": 2,
+  "distinct": 2
  }
 }

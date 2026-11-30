@@ -796,7 +796,12 @@ pub fn build_stdlib() -> HashMap<Name, Rc<ModuleInfo>> {
         Value::Str(s) => Ok(Value::Model(model_value(&string(*s)))),
         v => Ok(Value::Model(model_value(&fmt(v)))),
     });
-    m.op("TLCDefer", 1, |_, _| Ok(Value::Bool(true)));
+    // TLCDefer(expr) evaluates nothing: the simulator runs the last expression deferred for the successor
+    // it chooses (simulate.rs), and breadth-first search never runs one, as in TLC
+    m.op_lazy("TLCDefer", 1, |ev, a| {
+        *ev.deferred.borrow_mut() = Some(a[0].clone());
+        Ok(Value::Bool(true))
+    });
     m.op("PickSuccessor", 1, |_, _| Ok(Value::Bool(true)));
     m.op("TLCNoOp", 1, |_, a| Ok(a[0].clone()));
     // TLCCache(expr, closure): expr is evaluated once per (occurrence, closure value)
@@ -828,7 +833,13 @@ pub fn build_stdlib() -> HashMap<Name, Rc<ModuleInfo>> {
         ev.registers.borrow_mut().insert(key, nv);
         Ok(old)
     });
-    m.op("TLCFP", 1, |_, _| Ok(Value::Int(0)));
+    // a 32-bit fingerprint of the value: equal values give equal numbers (not the numbers TLC gives, which
+    // depend on its randomly chosen polynomial)
+    m.op("TLCFP", 1, |ev, a| {
+        let mut h = Hasher::new();
+        h.value(&unlazy(ev, &a[0])?)?;
+        Ok(Value::Int(h.finish() as i32 as i64))
+    });
     m.op("Trace", 0, |ev, _| {
         ev.st_touch.set(ev.st_touch.get() + 1);
         fail("Trace is not available in this context.".into())
