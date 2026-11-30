@@ -31,6 +31,7 @@ Find race conditions, deadlocks and lost updates in your design before they reac
 - Random simulation (`-simulate`) for models too large to enumerate, with seeded, reproducible runs.
 - Trace conformance (`everystate conform`): check a log of the real system against the spec.
 - Parallel search (`-workers N`) with results identical to one worker.
+- States in memory, or in a SQLite database (`-store sqlite:FILE`; from JavaScript, a Durable Object's storage).
 - A PlusCal translator (`everystate pcal`) with the Java translator's output, byte for byte.
 - The standard and community modules are built in.
 - One native binary, or WebAssembly for Node, Bun and workers.
@@ -131,6 +132,56 @@ IOUtils, ...) are evaluated by the sequential search; if they occur repeatedly t
 with one worker and says so. Liveness checking, simulation and `conform` run on one thread, and
 the WebAssembly build is single-threaded.
 
+## Keeping the states in SQLite
+
+By default every state found stays in memory until the check ends. A state store keeps the states in
+a SQLite database instead; verdict, counts, depth and counterexample are the same.
+
+```sh
+cargo build --release --features sqlite      # the SQLite store is an optional cargo feature
+everystate -store sqlite:states.db Spec.tla
+```
+
+- What stays in memory is 50 to 70 bytes per state (the fingerprints and a few numbers), not the states.
+  On MCLamportMutex (724,274 states) peak memory goes from 607 MB to 70 MB for 3 % more time,
+  with 98 MB on disk.
+- It pays where states are large and mostly different. Where the default search already keeps a state
+  in a few bytes (models whose states share most of their values, such as actors exchanging
+  messages), a store saves little and the check runs several times slower, because with a store
+  the search cannot use value ids or the step cache.
+- One worker (`-workers` is noted and not used). Temporal properties and `-dump` work, with the state
+  graph still in memory. `-simulate` and `conform` keep no states and use no store.
+- The database is the working storage of one run, in one table (`everystate_chunks`) that a check
+  empties when it starts: give it a file of its own. Nothing else can read it, a check cannot be continued
+  from it, and the fingerprint set is in memory, so the number of states is still bounded by memory
+  (about 15 to 20 million per GB).
+- The prebuilt binaries of the npm package and the Homebrew formula are built without the feature.
+
+From JavaScript, pass the storage as `store`: anything with a synchronous `exec(query, ...bindings)`
+that returns the rows of the result. A Durable Object's SQLite storage is one, so a check in a
+Cloudflare Worker can keep its states there instead of in the isolate's 128 MB:
+
+```ts
+import { DurableObject } from 'cloudflare:workers';
+import { check, init } from 'everystate';
+import wasm from 'everystate/everystate.wasm';   // in a Worker this import is a compiled WebAssembly.Module
+
+export class Checker extends DurableObject {
+  async fetch(request: Request) {
+    const { root, modules, config } = await request.json();
+    await init(wasm);
+    const { result } = check({ root, modules, config, store: this.ctx.storage.sql });
+    return Response.json(result);
+  }
+}
+```
+
+This example has not been run on Cloudflare. What is tested is the same three statements against Node's
+built-in `node:sqlite` behind the same `exec` interface (`test/store.test.ts`). The check is one
+synchronous call, so it has to fit in the CPU time of one request. A row holds about 64 kB of states
+(more by the state that crossed that mark and 4 bytes per state), so one state must fit in a row of the
+storage.
+
 ## Simulation
 
 When a model is too large to enumerate, `everystate -simulate num=10000 Spec.tla` generates random
@@ -217,6 +268,8 @@ everystate [options] SPEC[.tla]
   -json            one JSON result object
   -tool            TLC's machine-readable message framing
   -dump dot,actionlabels FILE   write the state graph
+  -workers N|auto  search with N threads
+  -store sqlite:FILE   keep the states in a SQLite database (a build with --features sqlite)
 ```
 
 Exit status: 0 success, 10 assumption, 11 deadlock, 12 safety, 13 liveness, 150 parse error,
@@ -266,8 +319,8 @@ the method are in [BENCHMARK.md](BENCHMARK.md).
 
 ## Not supported
 
-Disk-backed state storage (everything is in memory, so a few
-million distinct states is the practical limit), Java module overrides, and TLAPS proof checking (proofs
+A fingerprint set outside memory and continuing an interrupted check (the states themselves can be kept
+in SQLite, see above; the fingerprints, 24 to 48 bytes per state, cannot yet), Java module overrides, and TLAPS proof checking (proofs
 are parsed and skipped). Labels and subexpression selectors (`Op!lab(x)`, `Op!2`, `Op!<<`, `Op!@`, `Op!(x)`) work
 except in a few rare forms, which are reported as errors: a selector applied to an operator defined in a LET or
 in a standard module, the left operand of `a /\ b /\ c` written without parentheses, the argument tuple of

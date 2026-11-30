@@ -4,6 +4,7 @@ pub mod ast;
 pub mod bundled;
 pub mod cfg;
 pub mod checker;
+pub mod codec;
 pub mod cli;
 pub mod community;
 pub mod compile;
@@ -24,6 +25,7 @@ pub mod pprint;
 pub mod simulate;
 pub mod stdlib;
 pub mod stepcache;
+pub mod store;
 pub mod tshash;
 pub mod value;
 #[cfg(target_arch = "wasm32")]

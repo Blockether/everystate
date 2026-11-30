@@ -29,6 +29,7 @@ Model: variables, initial predicates, actions (Next split up), invariants, const
 eval.rs (tree-walker), compile.rs (compiled plans), stepcache.rs: how successors and predicates are computed
 value.rs, intern.rs: values and strings          stdlib.rs, community.rs: operators implemented in Rust
 hashcons.rs: one node and a small id per distinct value, which the step cache and the search work on
+codec.rs: states as bytes          store.rs: the state store (states in SQLite instead of memory)
 pcal/: the PlusCal translator (independent of all of the above)
 cli.rs, main.rs: the command; wasm.rs, wasm/: the WebAssembly build; bin/everystate.mjs: the npm launcher
 ```
@@ -70,14 +71,16 @@ the evaluator; `eval::check_stack` turns exhaustion into TLC's stack overflow me
 | `src/stdlib.rs` | The standard modules (Naturals, Sequences, FiniteSets, Bags, TLC, TLCExt, ...) and the hot community operators, in Rust. |
 | `src/community.rs` | The remaining CommunityModules operators (Json, CSV, IOUtils, graphs, ...), in Rust. Host access goes through `ev.host`. |
 | `src/checker.rs` | `Checker`: fingerprint set, initial states, the sequential search loop (on rows of ids in the flat case: `IdStore`, `successors_ids`), invariants, constraints, symmetry, traces. |
-| `src/par.rs` | `-workers N`: state serialisation and value numbers (`Dict`), worker threads, the level-by-level merge, and in the flat case the claim of new states by segment of the fingerprint set (`level_ids`). |
+| `src/codec.rs` | States and values as bytes (`ser_var`, `ser_state`, `De`): how states cross threads and how the state store keeps them. |
+| `src/store.rs` | The state store: the provider interface (`StateStore`), the search's side of it (`Stored`: records, chunks), and the SQL providers (`sql`: the schema, the statements, the SQLite file of `-store sqlite:FILE`). See "The state store". |
+| `src/par.rs` | `-workers N`: value numbers (`Dict`), worker threads, the level-by-level merge, and in the flat case the claim of new states by segment of the fingerprint set (`level_ids`). |
 | `src/liveness.rs` | Temporal formula normalisation, tableau, strongly connected components over state graph x tableau; `model_check`; periodic checks on the partial graph (`-lncheck`). |
 | `src/simulate.rs` | `-simulate`: random behaviours with a seeded generator. |
 | `src/conform.rs` | Trace conformance, with its own JSON reader. |
 | `src/pprint.rs` | Port of TLC's value pretty-printer (line breaking at 80 columns). |
 | `src/tshash.rs` | The node identifiers of `-dump dot`, kept bit-identical to the earlier TypeScript engine. |
 | `src/pcal/` | Port of the Java PlusCal translator, class by class (`tokenize`, `parse`, `symtab`, `explode`, `gen`, `trans`); output is byte-identical, including layout and checksums. |
-| `src/wasm.rs` | The exported WebAssembly functions (`es_check`, `es_simulate`, `es_conform`, `es_pcal`). |
+| `src/wasm.rs` | The exported WebAssembly functions (`es_check`, `es_check_stored`, `es_simulate`, `es_conform`, `es_pcal`), and the state store's SQL run by JavaScript (`JsSql`). |
 | `wasm/everystate.mjs`, `.d.ts` | The JavaScript API over the module; every call runs in a fresh instance. `wasm/cli.mjs` is the command built on it (JSON output only). `wasm/everystate.wasm` is a tracked build output of `wasm/build.sh`. |
 | `bin/everystate.mjs` | What npm installs as `everystate`: runs `native/<platform>-<arch>/everystate` (put there by the release workflow), or `EVERYSTATE_BINARY`, or falls back to `wasm/cli.mjs`. |
 
@@ -291,6 +294,39 @@ traces are the same with any number of workers. There are two ways:
 
 Simulation and conformance use `Checker::successors` or `Evaluator::enumerate` directly.
 
+## The state store
+
+By default every state the search finds stays in memory until the run ends. With a state store
+(`-store sqlite:FILE`, or `store` in the JavaScript API) the states are kept in a SQLite database
+instead, and the result is the same: verdict, counts, depth, counterexample.
+
+- **Providers.** The search talks to `store::StateStore` (`put_chunk`, `get_chunk`), which knows nothing
+  of states. `store::sql::SqlStore` implements it with one table and three statements (`store::sql`),
+  restricted to what a Durable Object's SQLite storage accepts, over anything that runs a statement
+  (`Sql`): rusqlite on a file (`sql::File`, cargo feature `sqlite`), or the `exec` of an object handed
+  in from JavaScript (`wasm.rs`, `JsSql`). Memory is not a provider: with `CheckOptions::store` None
+  nothing in `store.rs` is called.
+- **Chunks.** `Stored` encodes each new state (`codec.rs`, the encoding the parallel search uses) as a
+  record with its parent and action, and hands the provider a chunk once its records hold 64 kB. A
+  chunk ends with the offsets of its records and a checksum, so a provider that returns other bytes
+  is an error, not a wrong result. The states not yet in a full chunk are in memory.
+- **Reads.** The queue reads chunks in order (`Stored::next`). Traces, temporal properties and `-dump`
+  read states in any order through `Checker::state_at` (`Stored::get`, which keeps the last 64 chunks).
+  With a store `Checker.states` holds a placeholder for every state, as in id mode: every read of a
+  state must go through `state_at`.
+- **What it costs.** Nothing may keep every state alive, so with a store the search runs on one worker,
+  on values, without interning them and without the step cache (whose keys are ids of interned
+  values). Where the id search is what makes a model fast, a store is several times slower.
+- **What stays in memory.** The fingerprint set and `parent`, `act`, `level`, `outdeg` (50 to 70 bytes
+  per state); the recorded graph, with temporal properties or `-dump`; a state with a value that has no encoding (an
+  operator, a lazy function, a set defined by a predicate), which is kept as it is.
+- **Failures.** The provider's first failure ends the search with "The state store failed: ..." and
+  no trace, and nothing more is asked of it. A failure while a trace or a temporal property reads a
+  state ends the process (`store::fatal`).
+- **Scope.** The database is the working storage of one run: records hold ids of this process's string
+  table, and a check empties the table when it starts. Continuing a run from its database and a
+  fingerprint set outside memory are not implemented.
+
 ## Liveness checking
 
 With temporal properties the search records the state graph (`Checker::succ`, `succ_act`; with VIEW or
@@ -365,8 +401,13 @@ level is merged at its end only, one state at a time, and never by `level_ids` (
   (`fn_tag`, `set_tag`, `entry_term`, `elem_term`) and what the step cache derives from them (`IdOp`,
   `key_shift`, `stepcache::delta_word`, `compile::delta_fingerprint`) must give the same word as the
   value computed whole; `EVERYSTATE_VERIFY_DELTAS=1` checks it during a run.
-- **The value representation**: `par.rs` serialises every variant (`T_*` tags); `stepcache::vsize` sizes
+- **The value representation**: `codec.rs` serialises every variant (`T_*` tags); `stepcache::vsize` sizes
   them; `checker::permute` maps model values through them.
+- **Where a new state is kept**: `compute_init` and the loop of `Checker::search` push it as a row of
+  ids (`idmode`), to the state store (`ext`) or to `states`; `state_at` reads all three (and the
+  parallel search's bytes).
+- **The statements of the state store** (`store::sql`) are listed in `test/store.test.ts`, which fails
+  on any other statement.
 
 ## Soundness rules that are easy to break
 
@@ -431,6 +472,7 @@ Read by the binary:
 | `EVERYSTATE_PAR_DEBUG` | Print what the workers did, on standard error (every line starts with `par`). |
 | `EVERYSTATE_VERIFY_DELTAS` | Check every fingerprint the step cache computes from changes against the one of the successor built (testing; slow). |
 | `EVERYSTATE_LNCHECK_FIRST` | Number of expanded states at the first periodic liveness check (default 65536). Test hook. |
+| `EVERYSTATE_STORE_CHUNK` | Bytes per chunk of `-store sqlite:FILE` (default 65536). Test hook: with small chunks a small model reads its states back from the database. |
 | `EVERYSTATE_SIM_REPLAY=1` | Simulation replays every trace it reports against the exhaustive successor function (self-check used by `scripts/gates/simulate-check.mjs`). |
 | `EVERYSTATE_DEBUG_ASSUMES` | Report every failing ASSUME instead of stopping at the first; `=2` also lists each one checked. |
 
@@ -449,7 +491,9 @@ Read by the launcher and the scripts:
 `npm test` needs only the built binary and `wasm/everystate.wasm`: unit tests of the CLI, pretty-printer,
 PlusCal translator, simulation, conformance, liveness (`liveness.test.ts`, `lncheck.test.ts`) and the WebAssembly API (`test/*.test.ts`), the
 regression suite (`test/regress.test.ts`), the community-module fixtures (`test/community.mjs`) and the
-worker tests (`test/workers.mjs`).
+worker tests (`test/workers.mjs`). `test/store.test.ts` compares the state store with memory; its
+native half runs only when the binary was built with `--features sqlite` (CI builds that after the
+default build and runs the file again), its WebAssembly half needs `node:sqlite` (Node 22.13 or later).
 
 `npm run gates` (`scripts/gates.mjs`) runs that and the conformance gates against reference material
 fetched by `scripts/fetch-refs.sh`: the tlaplus/Examples manifests, the statechart corpus, workers against
@@ -478,7 +522,9 @@ The paths above must agree, so the first question is which of them is wrong.
    step cache did.
 4. Across a corpus: `node scripts/gates/engine-diff.mjs --a SIDE --b SIDE --corpus examples,bench,tlc`
    runs two builds or two settings on every model and requires identical output (JSON result with the full
-   trace, and the text). A side is a binary path, `env:EVERYSTATE_EVAL=tree` or `flags:-workers 4`.
+   trace, and the text). A side is a binary path, `env:EVERYSTATE_EVAL=tree` or `flags:-workers 4`; for
+   the state store, `--b "flags:-store sqlite:/tmp/diff.db" --jobs 1 --env EVERYSTATE_STORE_CHUNK=2000`
+   against the same binary.
 5. `node scripts/gates/fuzz-specs.mjs --a SIDE --b SIDE --n 2000` does the same on random small
    specifications; `--keep DIR` keeps them. `scripts/gates/pcal-fuzz.mjs` fuzzes the PlusCal translator.
 6. When it is fixed, add the shrunken spec to the regression suite with TLC's numbers.

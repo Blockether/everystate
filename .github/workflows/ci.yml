@@ -20,6 +20,11 @@ jobs:
       - run: cargo build --release
       - run: sh wasm/build.sh
       - run: npm test
+      - name: The SQLite state store (an optional cargo feature)
+        run: |
+          cargo test --release --features sqlite store::
+          cargo build --release --features sqlite
+          node --experimental-strip-types --no-warnings --test test/store.test.ts
       - name: Example spec reports the invariant violation
         run: |
           set +e

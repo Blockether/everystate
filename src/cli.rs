@@ -364,7 +364,19 @@ impl Events for CliEvents<'_> {
     }
 }
 
-const USAGE: &str = concat!("everystate ", env!("CARGO_PKG_VERSION"), " - a TLA+ model checker (TLC-compatible command line)\n\nUsage: everystate [options] SPEC[.tla]\n\n  -config FILE        configuration file (default: SPEC.cfg)\n  -deadlock           do not check for deadlock\n  -simulate [num=N][,file=PREFIX]   random simulation: generate N behaviors instead of all states\n                      (without num=N it runs until an error is found; with -json the default is 1000)\n  -depth N            simulation: maximal length of a behavior (default 100)\n  -seed N, -aril N    simulation: seed of the random choices (the same seed repeats the run)\n  -tool               machine-readable output (TLC's -tool message framing)\n  -dump [dot[,actionlabels]] FILE   write the reachable state graph\n  -json               print a single JSON result object instead of TLC-style output\n  -workers N|auto     search with N threads (auto: one per core); the result is the same as with 1\n  -lncheck default|final|off   when temporal properties are checked: during the search and at the\n                      end (default), at the end only (final), never (off)\n  -fp N, -metadir DIR, ...   accepted for compatibility\n\n       everystate conform [options] -trace TRACE SPEC[.tla]\n\n  checks that a recorded run of the real system (JSON Lines) is a behaviour of the spec;\n  exit status 0 conforms, 20 does not conform (see: everystate conform -help)\n\nExit status: 0 success, 10 assumption, 11 deadlock, 12 safety, 13 liveness, 150 parse error, 151 config error.\n");
+const USAGE: &str = concat!("everystate ", env!("CARGO_PKG_VERSION"), " - a TLA+ model checker (TLC-compatible command line)\n\nUsage: everystate [options] SPEC[.tla]\n\n  -config FILE        configuration file (default: SPEC.cfg)\n  -deadlock           do not check for deadlock\n  -simulate [num=N][,file=PREFIX]   random simulation: generate N behaviors instead of all states\n                      (without num=N it runs until an error is found; with -json the default is 1000)\n  -depth N            simulation: maximal length of a behavior (default 100)\n  -seed N, -aril N    simulation: seed of the random choices (the same seed repeats the run)\n  -tool               machine-readable output (TLC's -tool message framing)\n  -dump [dot[,actionlabels]] FILE   write the reachable state graph\n  -json               print a single JSON result object instead of TLC-style output\n  -workers N|auto     search with N threads (auto: one per core); the result is the same as with 1\n  -store sqlite:FILE  keep the states found in the SQLite database FILE instead of in memory\n                      (one worker; needs a build with the sqlite feature)\n  -lncheck default|final|off   when temporal properties are checked: during the search and at the\n                      end (default), at the end only (final), never (off)\n  -fp N, -metadir DIR, ...   accepted for compatibility\n\n       everystate conform [options] -trace TRACE SPEC[.tla]\n\n  checks that a recorded run of the real system (JSON Lines) is a behaviour of the spec;\n  exit status 0 conforms, 20 does not conform (see: everystate conform -help)\n\nExit status: 0 success, 10 assumption, 11 deadlock, 12 safety, 13 liveness, 150 parse error, 151 config error.\n");
+
+/// `-store sqlite:FILE`: the provider that keeps the states in that database.
+#[cfg(feature = "sqlite")]
+fn open_store(file: &str) -> Result<Box<dyn crate::store::StateStore>, String> {
+    // EVERYSTATE_STORE_CHUNK: bytes per chunk (test hook)
+    let chunk = std::env::var("EVERYSTATE_STORE_CHUNK").ok().and_then(|v| v.parse().ok());
+    Ok(Box::new(crate::store::sql::File::open(file, chunk)?))
+}
+#[cfg(not(feature = "sqlite"))]
+fn open_store(_: &str) -> Result<Box<dyn crate::store::StateStore>, String> {
+    Err("this build has no SQLite state store".into())
+}
 
 /// The number of cores, which is what `-workers auto` means.
 fn cores() -> usize {
@@ -438,6 +450,8 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
         None => LnCheck::default(),
     };
     let mut sim = crate::simulate::SimArgs::default();
+    // -store sqlite:FILE: the database the states are kept in; None = memory
+    let mut store_file: Option<String> = None;
     let mut ignored: Vec<&str> = vec![];
     let mut i = 0;
     while i < argv.len() {
@@ -482,6 +496,20 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
                         return 1;
                     }
                 }
+            }
+            "-store" => {
+                i += 1;
+                store_file = match argv.get(i).map(|s| s.as_str()) {
+                    Some(f) if f.len() > 7 && f.starts_with("sqlite:") && cfg!(feature = "sqlite") => Some(f[7..].to_string()),
+                    Some(f) if f.starts_with("sqlite:") && !cfg!(feature = "sqlite") => {
+                        host.print("Error: Error: this build has no SQLite state store (build it with: cargo build --release --features sqlite).\n");
+                        return 1;
+                    }
+                    _ => {
+                        host.print("Error: Error: expect sqlite:FILE for -store option.\n");
+                        return 1;
+                    }
+                };
             }
             "-deadlock" => deadlock = false,
             "-cdot" | "-Dtlc2.tool.impl.Tool.cdot=true" => crate::eval::CDOT.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -590,7 +618,15 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
     // -workers N: the worker threads build their own copy of the model from what is read here
     // (simulation runs on one thread, whatever the number of workers asked for)
     let sim = sim.options(json, host.now_ms());
-    let workers = if cfg!(target_arch = "wasm32") || sim.is_some() { 1 } else { workers };
+    // -store: a store is read and written by one thread, in state order; simulation keeps no states
+    let mut notes: Vec<&str> = vec![];
+    if store_file.is_some() && sim.is_some() {
+        store_file = None;
+        notes.push("Note: -simulate keeps no states, so the state store (-store) is not used.");
+    } else if store_file.is_some() && workers > 1 {
+        notes.push("Note: with a state store (-store) the search runs on one worker; -workers is not used.");
+    }
+    let workers = if cfg!(target_arch = "wasm32") || sim.is_some() || store_file.is_some() { 1 } else { workers };
     crate::eval::WORKERS.store(workers, std::sync::atomic::Ordering::Relaxed);
     let sources: Rc<RefCell<Vec<(String, String)>>> = Rc::new(RefCell::new(vec![]));
     let cfg_text: RefCell<String> = RefCell::new(String::new());
@@ -637,6 +673,11 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
                     VERSION
                 ),
             ),
+        }
+    }
+    if !json {
+        for n in &notes {
+            rep.plain(n);
         }
     }
     let setup: R<Model> = (|| {
@@ -707,7 +748,22 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
     }
     let mut events = CliEvents { rep: &rep, json, first: true };
     let par = par_config(workers, &root_name, cfg_text.take(), sources.take());
-    let (res, checker) = model_check(&model, CheckOptions { check_deadlock: deadlock && model.check_deadlock, record_graph: dump.is_some(), lncheck, par }, &mut events);
+    let store = match store_file.as_deref().map(open_store) {
+        None => None,
+        Some(Ok(s)) => Some(s),
+        Some(Err(e)) => {
+            let e = Fail::Tla(TlaError { msg: format!("The state store cannot be opened: {}", e), loc: None, module: None, kind: "config" });
+            if json {
+                host.print(&format!("{}\n", setup_error_json(&e).0));
+                return 151;
+            }
+            if let Fail::Tla(t) = &e {
+                rep.msg(1000, 1, &t.msg);
+            }
+            return finish(151);
+        }
+    };
+    let (res, checker) = model_check(&model, CheckOptions { check_deadlock: deadlock && model.check_deadlock, record_graph: dump.is_some(), lncheck, par, store }, &mut events);
     let first = events.first;
     if let Some(d) = &dump {
         if let Err(e) = write_dump(&model, &checker, d, &host) {
@@ -994,20 +1050,21 @@ pub(crate) fn report(rep: &Reporter, model: &Model, res: &CheckResult, t0: f64) 
 }
 
 fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> Result<(), String> {
-    let states = &checker.states;
+    // (one state at a time: with a state store they are not in memory)
+    let n = checker.states.len();
     if !dump.dot {
         let mut out = String::new();
-        for (i, s) in states.iter().enumerate() {
-            out += &format!("State {}:\n{}\n", i + 1, state_text(model, s));
+        for i in 0..n {
+            out += &format!("State {}:\n{}\n", i + 1, state_text(model, &checker.state_at(i)));
         }
         let file = if dump.file.ends_with(".dump") { dump.file.clone() } else { format!("{}.dump", dump.file) };
         return host.write_file(&file, out.as_bytes());
     }
     let labels = dump.opts.contains("actionlabels");
     let esc = |s: &str| -> String { s.replace('\\', "\\\\").replace('"', "\\\"").trim().replace('\n', "\\n") };
-    let mut ids: Vec<String> = Vec::with_capacity(states.len());
-    for s in states {
-        ids.push((crate::tshash::fingerprint(checker, s).map_err(|_| "cannot fingerprint a state".to_string())?).to_string());
+    let mut ids: Vec<String> = Vec::with_capacity(n);
+    for i in 0..n {
+        ids.push((crate::tshash::fingerprint(checker, &checker.state_at(i)).map_err(|_| "cannot fingerprint a state".to_string())?).to_string());
     }
     let mut lines: Vec<String> = vec!["strict digraph DiskGraph {".into(), "nodesep=0.35;".into(), "subgraph cluster_graph {".into(), "color=\"white\";".into()];
     // ranks: level -> state ids in insertion order
@@ -1023,14 +1080,14 @@ fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> 
             None => ranks.push((l, vec![i])),
         }
     };
-    let mut written = vec![false; states.len()];
+    let mut written = vec![false; n];
     for &i in &checker.inits {
         let i = i as usize;
-        lines.push(format!("{} [label=\"{}\",style = filled]", ids[i], esc(&state_text(model, &states[i]))));
+        lines.push(format!("{} [label=\"{}\",style = filled]", ids[i], esc(&state_text(model, &checker.state_at(i)))));
         written[i] = true;
         rank(i, &mut ranks);
     }
-    for s in 0..states.len() {
+    for s in 0..n {
         let empty: Vec<u32> = vec![];
         let (su, sa) = (checker.succ.get(s).unwrap_or(&empty), checker.succ_act.get(s).unwrap_or(&empty));
         for j in 0..su.len() {
@@ -1040,7 +1097,7 @@ fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> 
             rank(s, &mut ranks);
             if !written[t] {
                 written[t] = true;
-                lines.push(format!("{} [label=\"{}\"];", ids[t], esc(&state_text(model, &states[t]))));
+                lines.push(format!("{} [label=\"{}\"];", ids[t], esc(&state_text(model, &checker.state_at(t)))));
             }
         }
     }

@@ -87,6 +87,9 @@ pub struct CheckOptions {
     pub lncheck: LnCheck,
     /// parallel breadth-first search (`-workers N`, N > 1); None = one worker
     pub par: Option<ParConfig>,
+    /// Where the states are kept; None = in memory. With a store the search runs on one worker, on
+    /// values and without the step cache (see `Checker::ext`).
+    pub store: Option<Box<dyn crate::store::StateStore>>,
 }
 
 /// How to run the search on several threads. Every worker thread builds its own copy of the model
@@ -692,13 +695,26 @@ pub struct Checker<'a> {
     /// the placeholder `empty` for every state.
     idmode: bool,
     pub(crate) store: IdStore,
+    /// The state store, when the states are not kept in memory (`CheckOptions::store`). `states` then
+    /// holds the placeholder `empty` for every state, as in `idmode`: a new state goes to the store as
+    /// bytes, and is read back to be expanded (`Stored::next`) or looked at (`state_at`). Nothing may
+    /// keep every state alive then, so the search runs on values, values are not interned, and the
+    /// step cache, whose keys are ids of interned values, is off.
+    pub(crate) ext: Option<Box<crate::store::Stored>>,
 }
 
 pub const NO_PARENT: u32 = u32::MAX;
 
+/// The state store could not take a state: the search stops with what the provider said.
+#[cold]
+fn store_failed(e: String) -> R<()> {
+    Err(Box::new(Fail::Check { status: "error", message: format!("The state store failed: {}", e) }))
+}
+
 impl<'a> Checker<'a> {
-    pub fn new(model: &'a Model, opts: CheckOptions) -> Checker<'a> {
+    pub fn new(model: &'a Model, mut opts: CheckOptions) -> Checker<'a> {
         let ev = model.ev;
+        let ext = opts.store.take().map(|p| Box::new(crate::store::Stored::new(p, model.vars.len())));
         let opts_record = opts.record_graph;
         crate::hashcons::reset();
         ev.stats.active.set(true);
@@ -772,7 +788,7 @@ impl<'a> Checker<'a> {
             outdeg: vec![],
             cur_level: 0,
             empty: StateData::blank(0),
-            plans: if crate::compile::enabled() { Some(crate::compile::compile(model)) } else { None },
+            plans: if crate::compile::enabled() { Some(crate::compile::compile(model, ext.is_none())) } else { None },
             flat: !opts_record
                 && model.constraints.is_empty()
                 && model.action_constraints.is_empty()
@@ -781,6 +797,7 @@ impl<'a> Checker<'a> {
                 && model.symmetry.is_none(),
             idmode: false,
             store: IdStore { nv: model.vars.len(), ..Default::default() },
+            ext,
             level_end: usize::MAX,
             last_progress: 0.0,
             t_start: 0.0,
@@ -797,6 +814,9 @@ impl<'a> Checker<'a> {
     pub fn state_at(&self, i: usize) -> StateRef {
         if self.idmode {
             return self.store.state(i);
+        }
+        if let Some(st) = &self.ext {
+            return st.get(i).unwrap_or_else(|e| crate::store::fatal(&e));
         }
         let s = &self.states[i];
         #[cfg(not(target_arch = "wasm32"))]
@@ -1366,7 +1386,8 @@ impl<'a> Checker<'a> {
     /// Counts, stores and checks one initial state; a result when the run ends with it.
     fn init_state(&mut self, s: StateRef) -> Option<CheckResult> {
         let m = self.model;
-        let s = canon_state(&s, self.nvars);
+        // (with a state store no value is interned: the table of interned values only grows)
+        let s = if self.ext.is_some() { s } else { canon_state(&s, self.nvars) };
         self.generated += 1;
         self.init_generated += 1;
         let mut unseen = true;
@@ -1387,6 +1408,9 @@ impl<'a> Checker<'a> {
                 if unseen {
                     if self.idmode {
                         s.with(|v| self.store.push_values(v));
+                        self.states.push(self.empty.clone());
+                    } else if let Some(st) = &mut self.ext {
+                        st.push(&s, NO_PARENT, -1).or_else(store_failed)?;
                         self.states.push(self.empty.clone());
                     } else {
                         self.states.push(s.clone());
@@ -1646,13 +1670,16 @@ impl<'a> Checker<'a> {
         if let Some(r) = self.check_assumptions() {
             return r;
         }
+        // (a state store is read and written by one thread, in state order)
         #[cfg(not(target_arch = "wasm32"))]
-        crate::par::prepare(self);
+        if self.ext.is_none() {
+            crate::par::prepare(self);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         let parallel = self.par.is_some();
         #[cfg(target_arch = "wasm32")]
         let parallel = false;
-        self.idmode = self.flat && !parallel;
+        self.idmode = self.flat && !parallel && self.ext.is_none();
         if let Some(r) = self.compute_init(events) {
             return r;
         }
@@ -1719,6 +1746,14 @@ impl<'a> Checker<'a> {
                     idbuf = StateData::blank(nv);
                 }
                 idbuf.clone()
+            } else if let Some(st) = &mut self.ext {
+                match st.next(sid) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        self.head -= 1;
+                        return self.error(format!("The state store failed: {}", e), None);
+                    }
+                }
             } else {
                 self.states[sid].clone()
             };
@@ -1894,6 +1929,9 @@ impl<'a> Checker<'a> {
                                     let row = r.row(i, nv).unwrap_or(&recipe_row);
                                     self.store.push_row(row, &r);
                                     self.states.push(self.empty.clone());
+                                } else if let Some(st) = &mut self.ext {
+                                    st.push(&t, sid as u32, ai as i32).or_else(store_failed)?;
+                                    self.states.push(self.empty.clone());
                                 } else if self.plans.as_ref().is_some_and(|p| p.caching_now()) {
                                     // a new state keeps canonical values (`hashcons`): shared with every
                                     // other state that has them, and found by id in the step cache
@@ -1937,7 +1975,9 @@ impl<'a> Checker<'a> {
                     Ok(())
                 })();
                 if let Err(e) = step {
-                    return self.error(self.describe_err(&e, true), Some(self.trace_plus(sid, &t, ai, -1)));
+                    // (after a failure of the state store the states of a trace cannot be read back)
+                    let trace = if self.ext.as_ref().is_some_and(|st| st.failed().is_some()) { None } else { Some(self.trace_plus(sid, &t, ai, -1)) };
+                    return self.error(self.describe_err(&e, true), trace);
                 }
                 if unseen {
                     for (ii, inv) in m.invariants.iter().enumerate() {

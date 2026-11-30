@@ -216,6 +216,23 @@ about 25,000 states runs no faster than on one worker, with 4× its CPU and 70 M
 (LeaseLock-fixed-f1: 0.018 s, 0.070 s CPU, 85 MB; eleven smaller Feynman configurations in
 `bench/search/rfd2-large11.md`).
 
+## The state store (2026-11-30)
+
+`-store sqlite:FILE` keeps the states in a SQLite database instead of memory (ARCHITECTURE.md, "The
+state store"). One worker, medians of 3 runs, the same binary with and without the option:
+
+| model | distinct | memory: wall s | peak RSS MB | sqlite: wall s | peak RSS MB | disk MB |
+|---|---:|---:|---:|---:|---:|---:|
+| MCLamportMutex | 724,274 | 12.53 | 607 | 12.85 | 70 | 98 |
+| MCNanoMedium | 530,587 | 19.43 | 641 | 21.43 | 70 | 197 |
+| MCbtree | 374,727 | 13.39 | 81 | 16.23 | 44 | 233 |
+| SimpleRegular | 277,726 | 2.80 | 64 | 4.45 | 44 | 40 |
+
+A store pays where states are large and mostly different (the first two rows). Where the search on
+value ids already keeps a state in a few bytes it saves little and costs more time, because with a
+store the search runs on values and without the step cache: several times more on the actor-style
+models of the previous section.
+
 ## Machine and versions
 
 - Intel Xeon @ 2.10 GHz, 4 cores (1 thread per core), 15 GB RAM, Linux 6.18 (Firecracker VM), shared
