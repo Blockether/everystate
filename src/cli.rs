@@ -524,7 +524,8 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
             }
             _ if arity1(a) => i += 1,
             // TLC options without an effect on the result here, and Java's own options from the stand-in
-            "-cleanup" | "-nowarning" | "-terse" | "-gzip" | "-debug" | "-noGenerateSpecTE" => {}
+            "-cleanup" | "-nowarning" | "-terse" | "-gzip" | "-debug" | "-noGenerateSpecTE" | "-noGenerateSpecTEBin" => {}
+            _ if a.eq_ignore_ascii_case("-noTE") || a.eq_ignore_ascii_case("-noTEBin") => {}
             "-debugger" => {
                 if argv.get(i + 1).is_some_and(|x| x.starts_with("nosuspend") || x.starts_with("port")) {
                     i += 1;

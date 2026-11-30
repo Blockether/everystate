@@ -20,7 +20,7 @@ test('-continue is reported as unsupported', () => {
   assert.match(r.stdout, /^Warning: the option -continue is not supported by everystate: the check stops at the first violation\.\n/);
 });
 test("TLC and Java options without an effect on the result are accepted silently", () => {
-  const r = run('-cleanup', '-metadir', 'x', '-fp', '3', '-Dfoo=bar', '-XX:+UseParallelGC', '-terse', '-nowarning');
+  const r = run('-cleanup', '-metadir', 'x', '-fp', '3', '-Dfoo=bar', '-XX:+UseParallelGC', '-terse', '-nowarning', '-noTE', '-note', '-noTEBin', '-noGenerateSpecTEBin');
   assert.equal(r.status, 12);
   assert.doesNotMatch(r.stdout, /Warning|unrecognized/);
 });
