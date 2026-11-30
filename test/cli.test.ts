@@ -39,3 +39,21 @@ test('a step has the same name in the trace and in the dot graph', async () => {
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// Issue 55: the stand-in for `java tla2sany.SANY` printed nothing when a module had an error, and looked
+// only at the last file it was given.
+test('the SANY stand-in reports the errors of the first module that has one', async () => {
+  const fs = await import('node:fs'), os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-sany-'));
+  fs.writeFileSync(path.join(dir, 'Good.tla'), '---- MODULE Good ----\nx == 1\n====\n');
+  fs.writeFileSync(path.join(dir, 'Bad.tla'), '---- MODULE Bad ----\nx ==\n====\n');
+  fs.writeFileSync(path.join(dir, 'Sem.tla'), '---- MODULE Sem ----\nx == y\n====\n');
+  const sany = (...files: string[]) => spawnSync(bin, ['java', '-cp', 'tla2tools.jar', 'tla2sany.SANY', ...files], { cwd: dir, encoding: 'utf8' });
+  assert.deepEqual([sany('Good.tla').status, sany('Good.tla').stdout], [0, '']);
+  for (const [files, message] of [[['Bad.tla'], /line 3, col 1 of module Bad\n\*\*\* Errors: 1\n$/], [['Sem.tla'], /y.*\n\*\*\* Errors: 1\n$/], [['Bad.tla', 'Good.tla'], /module Bad/], [[], /^At least 1 filename is required\./]] as [string[], RegExp][]) {
+    const r = sany(...files);
+    assert.equal(r.status, 1, files.join(' '));
+    assert.match(r.stdout, message);
+  }
+  fs.rmSync(dir, { recursive: true });
+});

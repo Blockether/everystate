@@ -1052,7 +1052,7 @@ fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> 
 /// Emulates `java ... tla2sany.xml.XMLExporter [-o] [-I dir] SPEC`: a minimal XML description of the
 /// root module (variables, definitions and their levels), enough for tools that only need the symbol table.
 pub fn run_xml_exporter(argv: &[String], host: HostRef, library_paths: &[String], quiet: bool) -> i32 {
-    let mut spec: Option<String> = None;
+    let mut specs: Vec<String> = vec![];
     let mut libs: Vec<String> = vec![];
     let mut i = 0;
     while i < argv.len() {
@@ -1061,28 +1061,34 @@ pub fn run_xml_exporter(argv: &[String], host: HostRef, library_paths: &[String]
             if let Some(d) = argv.get(i) {
                 libs.push(d.clone());
             }
+        } else if quiet && matches!(argv[i].as_str(), "-suppressMessages" | "-messagesAsErrors") {
+            i += 1;
         } else if !argv[i].starts_with('-') {
-            spec = Some(argv[i].clone());
+            specs.push(argv[i].clone());
         }
         i += 1;
     }
-    let out = |s: &str| {
-        if !quiet {
-            host.print(s);
+    if specs.is_empty() {
+        host.print(if quiet { "At least 1 filename is required.\nTry 'SANY -help' for more information.\n" } else { "Usage: XMLExporter [-o] [-I dir] SPEC\n" });
+        return 1;
+    }
+    // SANY (`quiet`: no XML) checks every file it is given, in order, and stops at the first with an error
+    let first = if quiet { 0 } else { specs.len() - 1 };
+    for spec in &specs[first..] {
+        let code = xml_export(spec, &host, &libs, library_paths, quiet);
+        if code != 0 {
+            return code;
         }
-    };
-    let spec = match spec {
-        Some(s) => s,
-        None => {
-            out("Usage: XMLExporter [-o] [-I dir] SPEC\n");
-            return 1;
-        }
-    };
-    let spec_path = if spec.ends_with(".tla") { spec.clone() } else { format!("{}.tla", spec) };
+    }
+    0
+}
+
+fn xml_export(spec: &str, host: &HostRef, libs: &[String], library_paths: &[String], quiet: bool) -> i32 {
+    let spec_path = if spec.ends_with(".tla") { spec.to_string() } else { format!("{}.tla", spec) };
     let dir = dirname(&path_resolve(&host.cwd(), &spec_path));
     let root_name = basename(&spec_path, ".tla").to_string();
     let mut dirs = vec![dir];
-    dirs.extend(libs);
+    dirs.extend(libs.iter().cloned());
     dirs.extend(library_paths.iter().cloned());
     let resolve = file_resolver(host.clone(), dirs, Rc::new(RefCell::new(vec![])));
     let mut loader = Loader::new(resolve, build_stdlib());
@@ -1119,7 +1125,10 @@ pub fn run_xml_exporter(argv: &[String], host: HostRef, library_paths: &[String]
                     );
                 }
             }
-            out(&format!(
+            if quiet {
+                return 0;
+            }
+            host.print(&format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<modules><RootModule>{}</RootModule><context><entry><UID>1</UID><ModuleNode><uniquename>{}</uniquename>{}</ModuleNode></entry>{}</context></modules>\n",
                 esc(&root_name),
                 esc(&root_name),
@@ -1133,7 +1142,7 @@ pub fn run_xml_exporter(argv: &[String], host: HostRef, library_paths: &[String]
                 Fail::Tla(t) => t.msg.clone(),
                 _ => "error".to_string(),
             };
-            out(&format!("{}\n*** Errors: 1\n", msg));
+            host.print(&format!("{}\n*** Errors: 1\n", msg));
             1
         }
     }
