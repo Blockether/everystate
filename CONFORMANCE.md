@@ -32,7 +32,7 @@ generated and distinct state counts.
 Each model is run with TLC and with everystate; outcome, state counts and trace length are
 compared. TLC's results are kept in `test/tlc/tlc-cache.json` (TLC 2026.11.06; without `--cache` every
 model is run with live TLC), and the models that do not match are listed in
-`test/tlc/expected-nonpass.txt`, which `npm run gates` enforces in both directions. **385 of 414** match.
+`test/tlc/expected-nonpass.txt`, which `npm run gates` enforces in both directions. **389 of 414** match.
 5 are skipped because TLC itself times out. `pcal/Detlefs` takes about 40 of the 60 seconds allowed and may time out on a
 slower machine; the expected list allows that.
 
@@ -41,7 +41,6 @@ slower machine; the expected list allows that.
 | Result depends on TLC's random seed | 5 | `RandomElement`, `RandomElementXandY`, `RandomSubsetNext`, `SpanTreeRandom`, `Github648` |
 | TLC fingerprints strings by low byte, so distinct states collide (not copied: it drops reachable states) | 3 | `Unicode*Fingerprint` |
 | Java class module override | 1 | `UserModuleOverride` |
-| Labels and full subexpression selectors | 4 | `suite/test206`, `209`, `219`, `219a` |
 | SANY-only semantic errors | 4 | `suite/test212`, `213`, `214`, `217` |
 | Large assumption suites on TLC value internals | 3 | `EmptySetEqAssume`, `ValueSemanticsAssume`, `KSubsetAssume` |
 | TLC normalizes sets lazily | 3 | `NormalizationAssume`, `NormalizationLiveness`, `NormalizationTLCSet` |

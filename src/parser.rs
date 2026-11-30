@@ -716,7 +716,7 @@ impl Parser {
             let right = self.parse_bin(info.1 + 1)?;
             match fixed(op) {
                 Some(f) if f == K::And || f == K::Or => {
-                    if left.is_k(f) && !left.junction && !left.paren {
+                    if left.is_k(f) && !left.junction && !left.paren && left.wraps.is_empty() {
                         if let E::Op(_, a) = &mut left.e {
                             a.push(right);
                         }
@@ -886,9 +886,7 @@ impl Parser {
         let kind = if bullet == "/\\" { K::And } else { K::Or };
         if items.len() == 1 {
             let mut it = items.pop().unwrap();
-            if it.is_k(K::And) || it.is_k(K::Or) {
-                it.junction = true;
-            }
+            it.wraps.insert(0, Wrap::Bullet);
             return Ok(it);
         }
         let mut n = self.mk_t(&first, E::Op(kind, items));
@@ -1087,45 +1085,57 @@ impl Parser {
             self.next()?;
             args = self.parse_args()?;
         }
-        // label:  lab:: expr
+        // label:  lab:: expr,  lab(x, y):: expr
         if self.isop("::") {
+            let mut ps = vec![];
+            for a in &args {
+                match &a.e {
+                    E::App { name, args, sel: None, .. } if args.is_empty() => ps.push(*name),
+                    _ => return self.fail("Expected an identifier as label parameter"),
+                }
+            }
             self.next()?;
-            return self.parse_expr();
+            let mut e = self.parse_expr()?;
+            e.wraps.insert(0, Wrap::Label(name(&nm), ps));
+            return Ok(e);
         }
-        // instance path: A!B(x)!C, and subexpression selectors Op!2, Op!<<, Op!(x)
-        let mut sel: Option<Vec<Sel>> = None;
+        // instance path A!B(x)!C and subexpression selectors Op!lab(x), Op!2, Op!<<, Op!>>, Op!@, Op!:, Op!(x):
+        // which is which is decided by name resolution
+        let mut sel = vec![Sel { k: SelK::Name(name(&nm)), nargs: args.len() }];
+        let mut names = true; // only names so far
         while self.isop("!") {
             let n1 = self.peek_at(1).clone();
-            let n2 = self.peek_at(2).clone();
-            let n2_paren = is_op(&n2, "(");
-            let c1 = n1.t == T::Id
+            let n2_paren = is_op(self.peek_at(2), "(");
+            let fixed = n1.t == T::Num || (n1.t == T::Op && matches!(&*n1.v, "<<" | ">>" | ":" | "@" | "("));
+            let named = n1.t == T::Id
                 || (n1.t == T::Op && infix(&n1.v).is_some() && ((&*n1.v != "<" && &*n1.v != ":>") || n2_paren))
                 || (n1.t == T::Op && (&*n1.v == "-." || (postfix(&n1.v) && &*n1.v != "'")) && n2_paren);
-            if sel.is_none() && c1 && !is_op(&n1, "<<") {
-                self.next()?;
-                let part = self.next()?;
-                nm.push('!');
-                nm.push_str(&part.v);
-                if self.isop("(") {
-                    self.next()?;
-                    let more = self.parse_args()?;
-                    args.extend(more);
-                }
-            } else if n1.t == T::Num || (n1.t == T::Op && matches!(&*n1.v, "<<" | ">>" | ":" | "@" | "(")) {
-                self.next()?;
-                let s1 = self.next()?;
-                let item = if &*s1.v == "(" && s1.t == T::Op {
-                    Sel::Args(self.parse_args()?)
-                } else if s1.t == T::Num {
-                    Sel::Num(s1.n)
-                } else {
-                    Sel::Sym(s1.v.clone())
-                };
-                sel.get_or_insert_with(Vec::new).push(item);
-            } else {
+            if !fixed && !named {
                 break;
             }
+            self.next()?;
+            let s = self.next()?;
+            let k = match &*s.v {
+                _ if s.t == T::Num => SelK::Num(s.n),
+                _ if !fixed => SelK::Name(name(&s.v)),
+                "<<" => SelK::Left,
+                ">>" => SelK::Right,
+                ":" => SelK::Colon,
+                "@" => SelK::At,
+                _ => SelK::Args,
+            };
+            names = names && !fixed;
+            if names {
+                nm.push('!');
+                nm.push_str(&s.v);
+            }
+            let n0 = args.len();
+            if fixed && &*s.v == "(" || !fixed && self.eat_op("(")? {
+                args.extend(self.parse_args()?);
+            }
+            sel.push(Sel { k, nargs: args.len() - n0 });
         }
+        let sel = if sel.len() > 1 { Some(sel) } else { None };
         Ok(self.mk_t(&t, E::App { name: name(&nm), args, sel, r: Cell::new(Res::None), implicit: false }))
     }
 
@@ -1189,7 +1199,7 @@ impl Parser {
                 self.js.pop();
                 self.expect_kw("IN")?;
                 let body = self.parse_expr()?;
-                Ok(self.mk_t(t, E::Let { defs, body: Box::new(body) }))
+                Ok(self.mk_t(t, E::Let { defs: defs.leak(), body: Box::leak(Box::new(body)) }))
             }
             "CHOOSE" => {
                 self.next()?;

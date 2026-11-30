@@ -216,10 +216,7 @@ fn primeless(n: N, seen: &mut HashSet<usize>) -> bool {
     match &n.e {
         E::Op(K::Prime | K::Enabled | K::Unchanged | K::Cdot | K::BoxAct | K::AngleAct | K::Always | K::Eventually | K::LeadsTo | K::Wf | K::Sf | K::Guarantee, _) => return false,
         E::TQuant { .. } | E::StepRef | E::AssumeProve => return false,
-        E::App { r, sel, .. } => {
-            if sel.is_some() {
-                return false;
-            }
+        E::App { r, .. } => {
             let d = match r.get() {
                 Res::Def(d) => Some(d),
                 Res::Decl(d) => d.subst.get(),
@@ -328,8 +325,8 @@ fn pure_builtin(d: &'static Def) -> bool {
 fn impure(n: N, seen: &mut HashSet<usize>) -> bool {
     let r = impure0(n, seen);
     if r && std::env::var_os("EVERYSTATE_EVAL_DEBUG").is_some() {
-        if let E::App { name, r, sel, .. } = &n.e {
-            eprintln!("  (may have an effect, or is not understood: {}{}{} at line {})", name, if sel.is_some() { " with a selector" } else { "" }, match r.get() { Res::Def(d) => format!(" of module {}{}", d.module, if d.inst.is_some() { " (instance)" } else { "" }), Res::Decl(_) => " (substituted declaration)".into(), _ => String::new() }, n.loc[0]);
+        if let E::App { name, r, .. } = &n.e {
+            eprintln!("  (may have an effect, or is not understood: {}{} at line {})", name, match r.get() { Res::Def(d) => format!(" of module {}{}", d.module, if d.inst.is_some() { " (instance)" } else { "" }), Res::Decl(_) => " (substituted declaration)".into(), _ => String::new() }, n.loc[0]);
         }
     }
     r
@@ -353,10 +350,7 @@ fn impure_def(d: &'static Def, seen: &mut HashSet<usize>) -> bool {
     }
 }
 fn impure0(n: N, seen: &mut HashSet<usize>) -> bool {
-    if let E::App { r, sel, .. } = &n.e {
-        if sel.is_some() {
-            return true;
-        }
+    if let E::App { r, .. } = &n.e {
         match r.get() {
             Res::Def(d) => {
                 if impure_def(d, seen) {
@@ -639,7 +633,7 @@ fn one_bound(b: &'static Bound) -> Option<(Name, N)> {
     }
 }
 fn var_of(n: N) -> Option<usize> {
-    if let E::App { args, sel: None, r, .. } = &n.e {
+    if let E::App { args, r, .. } = &n.e {
         if let Res::Decl(d) = r.get() {
             if d.is_var && d.idx.get() >= 0 && args.is_empty() {
                 return Some(d.idx.get() as usize);
@@ -715,7 +709,7 @@ impl Comp {
                     // a value that cannot change during the call is kept in a slot after its first use
                     // (not worth it for a string or a name that is itself a slot or a constant)
                     let trivial = matches!(a.e, E::Str(..))
-                        || matches!(&a.e, E::App { name, args, sel: None, r, .. } if args.is_empty() && matches!(r.get(), Res::Local) && matches!(lookup(sc, *name), Found::Slot(_) | Found::Const(_)));
+                        || matches!(&a.e, E::App { name, args, r, .. } if args.is_empty() && matches!(r.get(), Res::Local) && matches!(lookup(sc, *name), Found::Slot(_) | Found::Const(_)));
                     if matches!(a.e, E::Str(..)) {
                         clear.push(PreOp::Intern(a));
                     }
@@ -807,7 +801,7 @@ impl Comp {
             return false;
         }
         match &f.e {
-            E::App { name, args, sel: None, r, .. } if args.is_empty() => match r.get() {
+            E::App { name, args, r, .. } if args.is_empty() => match r.get() {
                 Res::Local => match lookup(sc, *name) {
                     Found::Slot(_) | Found::Const(_) => true,
                     Found::Arg(a) => match &a.k {
@@ -882,10 +876,7 @@ impl Comp {
                 Some(slot) => Box::new(move |cx| Ok(cx.f.get(slot))),
                 None => self.fallback(n, sc),
             },
-            E::App { name, args, sel, r, .. } => {
-                if sel.is_some() {
-                    return self.fallback(n, sc);
-                }
+            E::App { name, args, r, .. } => {
                 match r.get() {
                     Res::Local => match lookup(sc, *name) {
                         Found::Slot(slot) if args.is_empty() => Box::new(move |cx| Ok(cx.f.get(slot))),
@@ -1751,7 +1742,7 @@ impl Comp {
         }
         match &e.e {
             E::Op(K::Tuple, items) => items.iter().all(|x| self.unchanged_vars(x, out, depth + 1)),
-            E::App { args, sel: None, r, .. } if args.is_empty() => match r.get() {
+            E::App { args, r, .. } if args.is_empty() => match r.get() {
                 Res::Def(d) => {
                     let d = d.over.get().unwrap_or(d);
                     match d.body.get() {
@@ -1796,7 +1787,7 @@ impl Comp {
         }
         let structural = match &n.e {
             E::Op(K::Or, _) | E::Let { .. } | E::Quant { forall: false, .. } => true,
-            E::App { sel: None, r, .. } => matches!(r.get(), Res::Def(d) if d.over.get().unwrap_or(d).builtin.get().is_none()),
+            E::App { r, .. } => matches!(r.get(), Res::Def(d) if d.over.get().unwrap_or(d).builtin.get().is_none()),
             _ => false,
         };
         if structural {
@@ -1925,9 +1916,9 @@ impl Comp {
                         None => match &a[0].e {
                             // the left side may still denote a primed variable (a parameter, a definition)
                             E::Op(K::Prime, _) | E::Let { .. } => fb_act(n, sc),
-                            E::App { name, args, sel, r, .. } if args.is_empty() => match r.get() {
-                                Res::Local if sel.is_none() && matches!(lookup(sc, *name), Found::Slot(_) | Found::Const(_)) => self.guard(n, sc),
-                                Res::Decl(d) if sel.is_none() && d.subst.get().is_none() => self.guard(n, sc),
+                            E::App { name, args, r, .. } if args.is_empty() => match r.get() {
+                                Res::Local if matches!(lookup(sc, *name), Found::Slot(_) | Found::Const(_)) => self.guard(n, sc),
+                                Res::Decl(d) if d.subst.get().is_none() => self.guard(n, sc),
                                 _ => fb_act(n, sc),
                             },
                             _ => self.guard(n, sc),
@@ -2098,10 +2089,7 @@ impl Comp {
                 }
                 None => fb_act(n, sc),
             },
-            E::App { name, args, sel, r, .. } => {
-                if sel.is_some() {
-                    return fb_act(n, sc);
-                }
+            E::App { name, args, r, .. } => {
                 match r.get() {
                     Res::Def(d) => {
                         let d = d.over.get().unwrap_or(d);

@@ -234,7 +234,7 @@ Real TLC is the reference (details in [CONFORMANCE.md](CONFORMANCE.md)):
 
 - [tlaplus/Examples](https://github.com/tlaplus/Examples), models up to 5 s: 122 of 122 match on
   result and exact state counts.
-- TLC's own `test-model` suite, run side by side with `tla2tools.jar`: 385 of 414 match.
+- TLC's own `test-model` suite, run side by side with `tla2tools.jar`: 389 of 414 match.
 - pstack `statechart` corpus: 33 of 33 outputs byte-identical.
 
 ## Speed
@@ -267,8 +267,11 @@ the method are in [BENCHMARK.md](BENCHMARK.md).
 ## Not supported
 
 Disk-backed state storage (everything is in memory, so a few
-million distinct states is the practical limit), Java module overrides, labels and subexpression selectors, and TLAPS proof checking (proofs
-are parsed and skipped).
+million distinct states is the practical limit), Java module overrides, and TLAPS proof checking (proofs
+are parsed and skipped). Labels and subexpression selectors (`Op!lab(x)`, `Op!2`, `Op!<<`, `Op!@`, `Op!(x)`) work
+except in a few rare forms, which are reported as errors: a selector applied to an operator defined in a LET or
+in a standard module, the left operand of `a /\ b /\ c` written without parentheses, the argument tuple of
+`f[a, b]`, and the body of a recursive function definition (`docs/TLC_NOTES.md`, section 12).
 
 ## Development
 

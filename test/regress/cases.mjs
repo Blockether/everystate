@@ -41,4 +41,8 @@ export const cases = [
   { name: 'issue31-primed-argument-chain', file: 'Issue31.tla', cfg: 'SPECIFICATION Spec\nPROPERTY PropPrimed\nCHECK_DEADLOCK FALSE\n' },
   ...['P1', 'P2', 'P3'].map(p => ({ name: 'step-predicate-' + p, file: 'StepPair.tla', cfg: `SPECIFICATION Spec\nPROPERTY ${p}\nCHECK_DEADLOCK FALSE\n` })),
   { name: 'step-predicate-action-constraint', file: 'StepPair.tla', cfg: 'SPECIFICATION Spec\nACTION_CONSTRAINT C1\nCHECK_DEADLOCK FALSE\n' },
+  // labels and subexpression selectors (TLA+ version 2), and three uses that SANY rejects
+  { name: 'labels-and-subexpression-selectors', file: 'Labels.tla', also: ['LabelsBase.tla'] },
+  ...[['label-not-found', 'F == lab:: 1', 'F!other'], ['label-without-bound-identifier', 'F == \\A i \\in {1} : lab:: i = 1', 'F!lab'], ['selector-of-missing-operand', 'F == <<1, 2>>', 'F!3']]
+    .map(([n, def, e]) => ({ name: n, cfg: 'INIT Init\nNEXT Next\n', tla: m('T', 'Naturals', `VARIABLE b\n${def}\nInit == b = ${e}\nNext == UNCHANGED b`) })),
 ];

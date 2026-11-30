@@ -178,5 +178,25 @@
   "exit": 0,
   "generated": 13,
   "distinct": 8
+ },
+ "labels-and-subexpression-selectors": {
+  "exit": 0,
+  "generated": 6,
+  "distinct": 5
+ },
+ "label-not-found": {
+  "exit": 150,
+  "generated": null,
+  "distinct": null
+ },
+ "label-without-bound-identifier": {
+  "exit": 150,
+  "generated": null,
+  "distinct": null
+ },
+ "selector-of-missing-operand": {
+  "exit": 150,
+  "generated": null,
+  "distinct": null
  }
 }

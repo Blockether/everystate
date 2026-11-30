@@ -101,9 +101,9 @@ fn is_tla(e: &Fail) -> bool {
     matches!(e, Fail::Tla(_))
 }
 
-fn app_parts(e: N) -> Option<(Name, &'static [Node], Res, bool)> {
+fn app_parts(e: N) -> Option<(Name, &'static [Node], Res)> {
     match &e.e {
-        E::App { name, args, r, sel, .. } => Some((*name, &args[..], r.get(), sel.is_some())),
+        E::App { name, args, r, .. } => Some((*name, &args[..], r.get())),
         _ => None,
     }
 }
@@ -119,7 +119,7 @@ impl Builder {
             E::Let { defs, body } => return self.process_spec(body, &ev.bind_let(defs, ctx), nm),
             E::App { .. } => {
                 if let Some((b, c)) = ev.expand_app(e, ctx)? {
-                    let (an, args, r, _) = app_parts(e).unwrap();
+                    let (an, args, r) = app_parts(e).unwrap();
                     let nm2 = if args.is_empty() && !matches!(r, Res::Local) { an.to_string() } else { nm.to_string() };
                     if self.lvl(b, &c) <= 1 {
                         self.inits.push(Pred { name: nm2, e: b, ctx: c });
@@ -185,8 +185,8 @@ impl Builder {
         match &e.e {
             E::Let { defs, body } => return self.split(body, &ev.bind_let(defs, ctx), nm, def, module),
             E::App { .. } => {
-                let (an, args, r, has_sel) = app_parts(e).unwrap();
-                if let (Res::Def(rd), false) = (r, has_sel) {
+                let (an, args, r) = app_parts(e).unwrap();
+                if let Res::Def(rd) = r {
                     let d = rd.resolved();
                     if d.builtin.get().is_none() {
                         if args.iter().all(|a| self.lvl(a, ctx) == 0) {
@@ -254,7 +254,7 @@ impl Builder {
             E::Let { defs, body } => return self.process_prop(body, &ev.bind_let(defs, ctx), nm),
             E::App { .. } => {
                 if let Some((b, c)) = ev.expand_app(e, ctx)? {
-                    let (an, args, r, _) = app_parts(e).unwrap();
+                    let (an, args, r) = app_parts(e).unwrap();
                     let nm2 = if args.is_empty() && !matches!(r, Res::Local) { an.to_string() } else { nm.to_string() };
                     return self.process_prop(b, &c, &nm2);
                 }
@@ -293,7 +293,7 @@ impl Builder {
                 }
                 if self.lvl(arg, ctx) < 2 {
                     let nm2 = match app_parts(arg) {
-                        Some((an, args, r, _)) if args.is_empty() && !matches!(r, Res::Local) => an.to_string(),
+                        Some((an, args, r)) if args.is_empty() && !matches!(r, Res::Local) => an.to_string(),
                         _ => nm.to_string(),
                     };
                     self.invariants.push(Pred { name: nm2, e: arg, ctx: ctx.clone() });
