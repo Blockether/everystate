@@ -71,4 +71,9 @@ export const cases = [
     .map(([n, ext, init, inv]) => ({ name: 'issue58-initial-state-' + n, cfg: INV, tla: m('T', ext, `VARIABLE x\nInit == ${init}\nNext == UNCHANGED x\nInv == ${inv}`) })),
   // issue 61: TLCFP gave 0 for every value, so an invariant comparing fingerprints never failed
   { name: 'issue61-tlcfp-distinguishes-values', cfg: INV, tla: m('T', 'Naturals, TLC, TLCExt', "VARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == TLCFP(x) = TLCFP(0) /\\ TLCFP(<<x, 1>>) = TLCFP([i \\in 1..2 |-> IF i = 1 THEN x ELSE 1]) /\\ TLCFP(0..x) = TLCFP({i \\in {0, 1, 2} : i <= x})") },
+  // issue 49: the k-subsets of a finite set are a finite set, also when there are too many to enumerate;
+  // two SUBSETs are equal when their bases are
+  { name: 'issue49-large-ksubset-is-finite', cfg: 'INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n', tla: m('T', 'Naturals, FiniteSets, FiniteSetsExt', "ASSUME IsFiniteSet(kSubset(10, 1..30)) /\\ Cardinality(kSubset(10, 1..30)) = 30045015\nASSUME SUBSET (1..30) = SUBSET (1..30) /\\ SUBSET (1..30) # SUBSET (1..31)\nVARIABLE x\nInit == x = 0\nNext == x' = x") },
+  // issue 60: after a run without a violation, CounterExample is the empty graph and its trace is empty
+  { name: 'issue60-counterexample-of-a-clean-run', cfg: 'INIT Init\nNEXT Next\nPOSTCONDITION Post\nCHECK_DEADLOCK FALSE\n', tla: m('T', 'Naturals, TLC, TLCExt', "VARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nPost == CounterExample = [action |-> {}, state |-> {}] /\\ ToTrace(CounterExample) = <<>>") },
 ];

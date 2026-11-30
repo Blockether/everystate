@@ -599,10 +599,10 @@ pub fn build_stdlib() -> HashMap<Name, Rc<ModuleInfo>> {
     let sequences = m.done();
 
     let mut m = MB::new("FiniteSets", &[]);
-    m.op("IsFiniteSet", 1, |_, a| Ok(Value::Bool(set(&a[0], "IsFiniteSet", 0)?.enumerable())));
+    m.op("IsFiniteSet", 1, |_, a| Ok(Value::Bool(set(&a[0], "IsFiniteSet", 0)?.finite())));
     m.op("Cardinality", 1, |_, a| {
         let s = set(&a[0], "Cardinality", 0)?;
-        if !s.enumerable() {
+        if !s.finite() {
             if empty_product(s) {
                 return Ok(Value::Int(0));
             }
@@ -844,11 +844,28 @@ pub fn build_stdlib() -> HashMap<Name, Rc<ModuleInfo>> {
         ev.st_touch.set(ev.st_touch.get() + 1);
         fail("Trace is not available in this context.".into())
     });
-    m.op("CounterExample", 0, |ev, _| {
-        ev.st_touch.set(ev.st_touch.get() + 1);
-        fail("CounterExample is not available in this context.".into())
+    // Without a violation the counterexample is the empty graph, as in TLC. (After a violation a
+    // postcondition is not evaluated yet, so no other value is ever asked for.)
+    m.op("CounterExample", 0, |_, _| Ok(make_record(&[str_id("action"), str_id("state")], vec![Value::Set(empty_set()), Value::Set(empty_set())])));
+    // the states of a counterexample, a set of <<position, state>>, as the function position -> state
+    m.op("ToTrace", 1, |ev, a| {
+        let bad = || fail(format!("The argument of ToTrace should be a counterexample, but instead it is:\n{}", fmt(&a[0])));
+        let states = match unlazy(ev, &a[0])? {
+            Value::Record(r) => match r.get(str_id("state")) {
+                Some(Value::Set(s)) => s.clone(),
+                _ => return bad(),
+            },
+            _ => return bad(),
+        };
+        let mut pairs = vec![];
+        for x in states.elems()?.iter() {
+            match x {
+                Value::Tuple(t) if t.len() == 2 => pairs.push((t[0].clone(), t[1].clone())),
+                _ => return bad(),
+            }
+        }
+        make_fcn_from_pairs(pairs)
     });
-    m.op("ToTrace", 1, |_, _| fail("ToTrace is not supported.".into()));
     let tlcext = m.done();
 
     // ---- Bags ----

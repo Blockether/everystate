@@ -524,7 +524,8 @@ pub fn run_cli(argv: &[String], host: HostRef, library_paths: &[String]) -> i32 
             }
             _ if arity1(a) => i += 1,
             // TLC options without an effect on the result here, and Java's own options from the stand-in
-            "-cleanup" | "-nowarning" | "-terse" | "-gzip" | "-debug" | "-noGenerateSpecTE" => {}
+            "-cleanup" | "-nowarning" | "-terse" | "-gzip" | "-debug" | "-noGenerateSpecTE" | "-noGenerateSpecTEBin" => {}
+            _ if a.eq_ignore_ascii_case("-noTE") || a.eq_ignore_ascii_case("-noTEBin") => {}
             "-debugger" => {
                 if argv.get(i + 1).is_some_and(|x| x.starts_with("nosuspend") || x.starts_with("port")) {
                     i += 1;
@@ -826,7 +827,11 @@ fn print_trace(rep: &Reporter, model: &Model, res: &CheckResult) {
                     _ => &t.state,
                 },
             };
-            let text = match alias_text(model, &t.state, nxt) {
+            // (TLCGet("level") in an ALIAS is the position of the state in the trace, as in TLC)
+            let level = model.ev.stats.level.replace(i as i64 + 1);
+            let alias = alias_text(model, &t.state, nxt);
+            model.ev.stats.level.set(level);
+            let text = match alias {
                 Ok(Some(x)) => x,
                 Ok(None) => state_text(model, &t.state),
                 Err((class, m)) => {
@@ -1162,6 +1167,15 @@ pub fn run_java_shim(argv: &[String], host: HostRef) -> i32 {
             crate::eval::CDOT.store(true, std::sync::atomic::Ordering::Relaxed);
         } else if a == "-cp" || a == "-classpath" || a == "-jar" {
             i += 1;
+        } else if a == "-version" || a == "--version" {
+            // what a tool asks before it runs a jar: Java answers -version on stderr, --version on stdout
+            let line = format!("openjdk version \"21\" (everystate {} standing in for java)\n", env!("CARGO_PKG_VERSION"));
+            if a == "-version" {
+                eprint!("{}", line);
+            } else {
+                host.print(&line);
+            }
+            return 0;
         } else if !a.starts_with('-') {
             break;
         }
