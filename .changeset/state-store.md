@@ -1,5 +1,0 @@
----
-"everystate": patch
----
-
-A state store: the states a check finds can be kept in a SQLite database instead of memory, with the same result. Native: `-store sqlite:FILE`, in a build with the cargo feature `sqlite` (`cargo build --release --features sqlite`; the prebuilt binaries do not have it). From JavaScript: `check({ ..., store })`, where `store` is anything with a synchronous `exec(query, ...bindings)`, such as a Durable Object's `ctx.storage.sql`. With a store, memory holds 50 to 70 bytes per state (fingerprints and a few numbers) instead of the states. It pays where states are large and mostly different; where the search on value ids already keeps states small, a store saves little and the check runs several times slower, because it runs on one worker, on values and without the step cache. The default, everything in memory, is unchanged. The database is the working storage of one run: a check cannot be continued from it, and the fingerprint set stays in memory. The package also exports `everystate/everystate.wasm`.
