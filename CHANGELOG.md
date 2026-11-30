@@ -1,5 +1,16 @@
 # everystate
 
+## 0.4.3
+
+### Patch Changes
+
+- 7b23da8: Labels and subexpression selectors (TLA+ version 2) are supported: `lab:: expr`, `lab(x):: expr`, `Op!lab(x)`, `Op!2`, `Op!<<`, `Op!>>`, `Op!@`, `Op!:`, `Op!(x)`, also through instances. They are resolved when the specification is loaded and cost nothing during the search. TLC's `suite/test206`, `test209`, `test219` and `test219a` now give TLC's result.
+- c70f5f8: Temporal properties are now also checked during the search, as TLC does by default, so a liveness violation near the initial states of a large model stops the run in seconds instead of after the whole state graph is built. `-lncheck final` keeps the check at the end only and `-lncheck off` skips it, as in TLC; the checks happen at fixed state counts (65536 expanded states, then every fourfold growth), so results do not depend on timing or on `-workers`.
+- d331f76: Action properties and action constraints: a value computed from the next state (such as an argument `x'` passed down a chain of definitions) is now computed once per step instead of at every use. A property that took 42 s on a two-state model now takes 0.02 s (#31).
+- dfa664c: Remove two environment variables that were left from experiments: `EVERYSTATE_ENGINE=classic` and `EVERYSTATE_CACHE_STATS`. Results and speed are unchanged.
+- 98cbf2b: A temporal property whose counterexample is a finite behaviour, such as `[](P => []Q)` in a specification without fairness, is now reported during the search, when the state that completes the counterexample is expanded, as TLC does: the trace ends in that state and the exit status is 12. Before, such a violation was found only when the state graph was checked, which never happened in a model with an unbounded state space.
+- 9770056: The error trace and the edges of `-dump dot,actionlabels` now name a step the same way. The `everystate` command follows current TLC in both (`Run(TRUE)`); the `everystate java` stand-in, which presents itself as TLC 2.19, follows that release in both (`Run`) (#8).
+
 ## 0.4.2
 
 ### Patch Changes
