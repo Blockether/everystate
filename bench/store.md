@@ -1,7 +1,8 @@
 # State stores: memory, binary chunks, SQLite, JSON chunks
 
 An experiment for the out-of-memory state store planned for 0.5 (branch `exp/state-store`, 2026-11-29 and
--30, on top of `origin/main` 9770056). Not for merging as it is. The question: does the target design,
+-30, on top of `origin/main` 9770056; main has since gained #44, #46 and #47, which check temporal
+properties during the search, and the branch is not rebased on them). Not for merging as it is. The question: does the target design,
 states written in fixed-size immutable binary chunks plus a JSON manifest, with the fingerprint set kept
 local, hold up against the alternatives, and with what chunk size?
 
@@ -82,7 +83,8 @@ files:
 
 `test/regress.test.ts` with `EVERYSTATE_STORE` set (TLC's exit status and counts, five settings): 36 of
 36 for each store. `npm test` with the default store: all pass. The corpora include models with temporal
-properties, symmetry and counterexamples, so traces and liveness go through `get` and `link`. Every benchmark run below also reports the same generated and distinct counts as memory.
+properties, symmetry and counterexamples, so traces and liveness go through `get` and `link`. Every
+benchmark run below also reports the same generated and distinct counts as memory.
 
 ## Method
 
