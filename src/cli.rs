@@ -1167,6 +1167,15 @@ pub fn run_java_shim(argv: &[String], host: HostRef) -> i32 {
             crate::eval::CDOT.store(true, std::sync::atomic::Ordering::Relaxed);
         } else if a == "-cp" || a == "-classpath" || a == "-jar" {
             i += 1;
+        } else if a == "-version" || a == "--version" {
+            // what a tool asks before it runs a jar: Java answers -version on stderr, --version on stdout
+            let line = format!("openjdk version \"21\" (everystate {} standing in for java)\n", env!("CARGO_PKG_VERSION"));
+            if a == "-version" {
+                eprint!("{}", line);
+            } else {
+                host.print(&line);
+            }
+            return 0;
         } else if !a.starts_with('-') {
             break;
         }

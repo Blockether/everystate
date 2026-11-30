@@ -110,3 +110,11 @@ test('TLCGet("level") in an ALIAS is the position of the state in the trace', as
   assert.deepEqual([...r.stdout.matchAll(/level = (\d+)/g)].map(m => +m[1]), [1, 2, 3, 4]);
   fs.rmSync(dir, { recursive: true });
 });
+
+// Issue 63: a tool that asks the stand-in for its version, as it would ask Java, gets an answer.
+test('the java stand-in answers -version', () => {
+  const [short, long] = ['-version', '--version'].map(v => spawnSync(bin, ['java', v], { encoding: 'utf8' }));
+  assert.deepEqual([short.status, long.status], [0, 0]);
+  assert.match(short.stderr, /^openjdk version "21" \(everystate \d+\.\d+\.\d+ standing in for java\)\n$/);
+  assert.equal(long.stdout, short.stderr);
+});
