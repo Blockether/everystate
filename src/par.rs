@@ -391,6 +391,8 @@ enum FromWorker {
     Done,
     /// a claim or a grow is done (on this worker's side)
     Finished,
+    /// the worker panicked and has left: it sends nothing more (the others keep the channel open)
+    Died(String),
 }
 #[derive(Clone, Copy)]
 struct Flags {
@@ -1079,7 +1081,12 @@ impl Engine {
         for i in 0..cfg.workers {
             let (wtx, wrx) = channel::<ToWorker>();
             let (factory, tx, busy) = (cfg.factory.clone(), tx.clone(), busy[i].clone());
-            let spawned = std::thread::Builder::new().name(format!("worker-{}", i + 1)).stack_size(STACK).spawn(move || worker_main(factory, flags, wrx, tx, busy));
+            let spawned = std::thread::Builder::new().name(format!("worker-{}", i + 1)).stack_size(STACK).spawn(move || {
+                let died = tx.clone();
+                if let Err(p) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker_main(factory, flags, wrx, tx, busy))) {
+                    let _ = died.send(FromWorker::Died(panic_text(&*p)));
+                }
+            });
             match spawned {
                 Ok(h) => engine.threads.push(h),
                 Err(_) => return Err("a worker thread could not be started".into()),
@@ -1097,6 +1104,7 @@ impl Engine {
             match self.rx.recv() {
                 Ok(FromWorker::Ready(Ok(()))) => {}
                 Ok(FromWorker::Ready(Err(why))) => failure = Some(why),
+                Ok(FromWorker::Died(why)) => failure = Some(format!("a worker thread panicked: {}", why)),
                 _ => failure = Some("a worker thread stopped unexpectedly".to_string()),
             }
         }
@@ -1125,10 +1133,18 @@ impl Engine {
         drop(c);
         self.wait_finished();
     }
+    /// The next report of a worker. A worker that panicked ends the search: its part of the work is
+    /// missing, and nothing else would tell the main thread.
+    fn recv(&self) -> FromWorker {
+        match self.rx.recv().expect("a worker thread stopped unexpectedly") {
+            FromWorker::Died(why) => panic!("a worker thread panicked: {}", why),
+            m => m,
+        }
+    }
     fn wait_finished(&mut self) {
         let mut done = 0;
         while done < self.txs.len() {
-            if let FromWorker::Finished = self.rx.recv().expect("a worker thread stopped unexpectedly") {
+            if let FromWorker::Finished = self.recv() {
                 done += 1;
             }
         }
@@ -1165,10 +1181,10 @@ impl Engine {
         let mut chunks = vec![];
         let mut done = 0;
         while done < self.txs.len() {
-            match self.rx.recv().expect("a worker thread stopped unexpectedly") {
+            match self.recv() {
                 FromWorker::Chunk(c) => chunks.push(c),
                 FromWorker::Done => done += 1,
-                FromWorker::Ready(_) | FromWorker::Finished => {}
+                FromWorker::Ready(_) | FromWorker::Finished | FromWorker::Died(_) => {}
             }
         }
         chunks.sort_by_key(|c| c.start);
@@ -1184,6 +1200,11 @@ impl Drop for Engine {
             let _ = h.join();
         }
     }
+}
+
+/// The message of a panic, as the default hook prints it.
+fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "unknown panic".into())
 }
 
 // ---------- the main thread ----------
@@ -1803,12 +1824,12 @@ impl Par {
         let mut merge_ms = 0.0;
         let mut done = 0;
         while done < eng.txs.len() {
-            match eng.rx.recv().expect("a worker thread stopped unexpectedly") {
+            match eng.recv() {
                 FromWorker::Chunk(c) => {
                     pending.insert(c.start, c);
                 }
                 FromWorker::Done => done += 1,
-                FromWorker::Ready(_) | FromWorker::Finished => {}
+                FromWorker::Ready(_) | FromWorker::Finished | FromWorker::Died(_) => {}
             }
             while early {
                 let whole = match pending.get(&pos) {
@@ -1898,5 +1919,59 @@ impl Par {
             events.progress(ck.depth, ck.generated, ck.states.len() as u64, (ck.states.len() - ck.head) as u64);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    const SPEC: &str = "---- MODULE M ----\nVARIABLE x\nInit == x = 0\nNext == x' = x\n====\n";
+
+    /// Workers of a one-variable model; the first worker to load it panics when `at_start`.
+    fn engine(at_start: bool) -> Engine {
+        let load = model_factory("M".into(), "INIT Init\nNEXT Next\n".into(), vec![("M".into(), SPEC.into())]);
+        // (the strings of the model exist before the workers, as after the main thread loaded it)
+        drop(load().unwrap());
+        let panicked = AtomicBool::new(!at_start);
+        let factory: Arc<dyn Fn() -> R<Model> + Send + Sync> = Arc::new(move || {
+            if !panicked.swap(true, Ordering::SeqCst) {
+                panic!("injected panic at start");
+            }
+            load()
+        });
+        let cfg = ParConfig { workers: 2, factory, min_frontier: 1, eager: true, chunk: 1 };
+        let busy: Vec<Arc<Busy>> = (0..2).map(|_| Arc::default()).collect();
+        let flags = Flags { check_deadlock: false, record: false, keep_states: false };
+        Engine::spawn(&cfg, flags, &busy).unwrap()
+    }
+    /// What `f` returns, or None when it does not return in time (the main thread waits forever).
+    fn in_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(Duration::from_secs(30)).ok()
+    }
+
+    #[test]
+    fn a_worker_that_panics_at_start_stops_the_parallel_search() {
+        let why = in_time(|| engine(true).wait_ready().err()).expect("the main thread waits for the worker that panicked");
+        assert!(why.expect("the workers start").contains("injected panic at start"));
+    }
+
+    #[test]
+    fn a_worker_that_panics_in_a_level_stops_the_search() {
+        let why = in_time(|| {
+            let mut e = engine(false).wait_ready().expect("the workers start");
+            // one state with no encoding: the worker that takes it panics, the other has nothing to do
+            let mut frontier = Batch::new(0);
+            frontier.offs.push(0);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.run(true, Arc::new(frontier), 0, 1))).err().map(|p| super::panic_text(&*p))
+        })
+        .expect("the main thread waits for the worker that panicked");
+        assert!(why.expect("the search stops").contains("a worker thread panicked"));
     }
 }
