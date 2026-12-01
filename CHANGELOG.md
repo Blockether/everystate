@@ -1,5 +1,17 @@
 # everystate
 
+## 0.4.6
+
+### Patch Changes
+
+- 4d2ef1b: `conform` reads trace JSON as RFC 8259 defines it. A number is matched by its exact value: `9007199254740993.0` no longer matches 9007199254740992, and `1e-1000` no longer matches 0. `00`, `0.` and a raw control character in a string are trace errors. A line with `params` but without `action` is a trace error also when it has no `state`, instead of an ignored line. In the Python binding, `failed_line` is set also for a trace error that the report gives only as `line`.
+- afd0b10: Two operators with nothing to say which binds tighter are a parse error, as in every version of TLC: `a \cup b \cap c`, `A /\ B \/ C` written on one line, `a = b = c`, `[]x'`. everystate accepted these and grouped them left to right; now it reports TLC's "Precedence conflict", so write the parentheses. The message names the operators as SANY does (`\union`, `\leq`, `-.`). The README says which TLC everystate follows.
+- 47446a9: A safety check uses much less memory: a state is no longer kept once it has been expanded. A counterexample's states are found again by taking its steps (the same states as before, in every setting and with workers). Peak memory on models whose states are large: MCLamportMutex 605 MB to 121 MB with one worker and 246 MB to 140 MB with four, PlusCal's Detlefs 1004 MB to 142 MB and 618 MB to 215 MB, a 14-million-state Philosophers 1087 MB to 732 MB; run time is unchanged. States are still all kept with temporal properties, `-dump`, a state store, and when the specification prints, sets a TLC register, reads a file or chooses at random, since taking a step again would repeat that.
+- 965865f: A liveness counterexample names its property also when the property is quantified over a set, such as `\A j \in Jobs : <>(state[j] = "done")`. The checker splits such a property into one part for each element, and the result had no name before.
+- 894fd5a: The binary inside the archives attached to a GitHub release is executable. (It was packed with mode 644, so a tool installing from the archive got a file it could not run; the npm package and the Homebrew formula were not affected.)
+- c31e00e: In the Python binding, each check orders its strings as in a new process. Before, a check inherited the string order of the checks before it in the same process, so `CHOOSE` and the order of values could differ from TLC and a verdict could change. A parallel run now also waits for its workers to end before it returns.
+- 28c30b1: In the Python binding, a parallel check no longer waits forever when a worker thread panics. A panic while the workers load the specification turns the parallel search off, and the check goes on with one thread. A panic during the search stops the check with an error that gives the panic message.
+
 ## 0.4.5
 
 ### Patch Changes
