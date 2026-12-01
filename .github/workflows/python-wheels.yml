@@ -1,0 +1,123 @@
+name: Python wheels
+
+# Builds the wheel of the Python binding (python/) for each platform and runs the binding tests
+# against the installed wheel. A python-v* tag also publishes the wheels in the GitHub release of
+# that tag. The wheel is abi3: one wheel serves CPython 3.10 and later.
+on:
+  push:
+    branches: [main]
+    tags: ["python-v*"]
+    paths: ["src/**", "lib/**", "Cargo.toml", "Cargo.lock", "python/**", ".github/workflows/python-wheels.yml"]
+  pull_request:
+    paths: ["src/**", "lib/**", "Cargo.toml", "Cargo.lock", "python/**", ".github/workflows/python-wheels.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  wheel:
+    name: Wheel (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            args: ""
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            args: --compatibility manylinux_2_35
+          - name: linux-aarch64
+            os: ubuntu-22.04-arm
+            args: --compatibility manylinux_2_35
+          - name: windows-x86_64
+            os: windows-latest
+            args: ""
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: python
+          key: python-wheel-${{ matrix.name }}
+          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/python-v') }}
+
+      - name: Build the wheel
+        working-directory: python
+        run: |
+          python -m pip install "maturin>=1.9,<2"
+          maturin build --release --out ../dist ${{ matrix.args }}
+
+      - name: Test the installed wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke"
+          if [ "$RUNNER_OS" = Windows ]; then py="$RUNNER_TEMP/smoke/Scripts/python.exe"; else py="$RUNNER_TEMP/smoke/bin/python"; fi
+          "$py" -m pip install dist/*.whl "pytest>=8" "hypothesis>=6.100"
+          # The tests import the installed wheel, not the sources in python/.
+          cd python/tests
+          "$py" -m pytest -q -p no:cacheprovider --import-mode=importlib .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  release:
+    name: Publish the wheels
+    if: startsWith(github.ref, 'refs/tags/python-v')
+    needs: wheel
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the binding version
+        run: |
+          set -euo pipefail
+          declared=$(python3 -c "import tomllib;print(tomllib.load(open('python/Cargo.toml','rb'))['package']['version'])")
+          if [ "python-v$declared" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match the binding version $declared." >&2
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.whl --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Python binding $GITHUB_REF_NAME" --latest=false
