@@ -141,3 +141,32 @@ test('operators without a preferred grouping are a precedence conflict, as in SA
   }
   fs.rmSync(dir, { recursive: true });
 });
+
+// A safety check does not keep a state it has expanded; the states of a counterexample are found again by
+// taking its steps (checker.rs, `rebuild_trace`). The trace must be the one a search that keeps every state
+// prints (`-dump` makes it keep them): the second initial state, and at each step the successor the search
+// stored, which is not the first one generated (outside the CONSTRAINT) nor any other with the same VIEW.
+test('a counterexample rebuilt from released states is the one the search stored', async () => {
+  const fs = await import('node:fs'), os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everystate-lean-'));
+  const specs: Record<string, [string, string]> = {
+    LeanView: ["EXTENDS Naturals\nVARIABLES x, h\nInit == x \\in {0, 10} /\\ h = 0\nNext == x % 10 < 6 /\\ x' = x + 1 /\\ h' \\in {7, 3, 5}\nC == h # 7\nV == x\nInv == x # 15", 'INIT Init\nNEXT Next\nVIEW V\nCONSTRAINT C\nINVARIANT Inv\n'],
+    LeanSym: ["EXTENDS Naturals, FiniteSets, TLC\nCONSTANT P\nVARIABLES s, n\nInit == s = {} /\\ n = 0\nNext == \\E p \\in P \\ s : s' = s \\cup {p} /\\ n' = n + 1\nSym == Permutations(P)\nInv == n < 3", 'CONSTANT P = {a, b, c, d}\nINIT Init\nNEXT Next\nSYMMETRY Sym\nINVARIANT Inv\n'],
+    LeanDeep: ["EXTENDS Naturals\nVARIABLES x, y\nInit == x = 0 /\\ y \\in 0..3\nNext == \\/ x < 300 /\\ x' = x + 1 /\\ y' = y\n        \\/ y < 3 /\\ y' = y + 1 /\\ x' = x\nInv == ~(x = 300 /\\ y = 3)", 'INIT Init\nNEXT Next\nINVARIANT Inv\n'],
+  };
+  const trace = (out: string) => out.slice(out.indexOf('Error:'), out.lastIndexOf(' states generated'));
+  for (const [name, [body, cfg]] of Object.entries(specs)) {
+    fs.writeFileSync(path.join(dir, name + '.tla'), `---- MODULE ${name} ----\n${body}\n====\n`);
+    fs.writeFileSync(path.join(dir, name + '.cfg'), cfg);
+    const run = (args: string[], env: Record<string, string> = {}) => spawnSync(bin, [...args, name + '.tla'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
+    const kept = run(['-dump', path.join(dir, name + '.dump')]);
+    assert.equal(kept.status, 12, name);
+    assert.match(trace(kept.stdout), /State 3: /);
+    for (const [args, env] of [[[], {}], [[], { EVERYSTATE_EVAL: 'tree' }], [[], { EVERYSTATE_STEP_CACHE: 'off' }], [['-workers', '2'], { EVERYSTATE_PAR_MIN: '1' }]] as [string[], Record<string, string>][]) {
+      const lean = run(args, env);
+      assert.equal(trace(lean.stdout), trace(kept.stdout), `${name} ${args.join(' ')} ${JSON.stringify(env)}`);
+    }
+  }
+  assert.match(trace(spawnSync(bin, ['LeanView.tla'], { cwd: dir, encoding: 'utf8' }).stdout), /State 1: <Initial predicate>\n\/\\ h = 0\n\/\\ x = 10\n\nState 2: [^\n]*\n\/\\ h = 3\n\/\\ x = 11\n/);
+  fs.rmSync(dir, { recursive: true });
+});

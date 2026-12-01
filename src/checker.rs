@@ -120,6 +120,9 @@ pub struct ParConfig {
 /// do not meet (`put_owned`, the parallel search's merge).
 pub struct FpSet {
     keys: Box<[AtomicU64]>, // 0 = empty
+    /// The id of each fingerprint's state. An id of 0 is what an untouched slot holds and is never
+    /// written, so a search that needs no ids (`Checker::lean` gives 0 for every state) leaves the
+    /// pages of this array untouched: they take no memory.
     ids: Box<[AtomicU32]>,
     size: AtomicUsize,
     mask: usize,
@@ -225,7 +228,9 @@ impl FpSet {
         loop {
             let k = *self.keys[i].get_mut();
             if k == 0 {
-                *self.ids[i].get_mut() = id;
+                if id != 0 {
+                    *self.ids[i].get_mut() = id;
+                }
                 *self.keys[i].get_mut() = fp;
                 *self.size.get_mut() += 1;
                 return None;
@@ -278,7 +283,9 @@ impl FpSet {
         loop {
             let k = self.keys[i].load(AtOrd::Relaxed);
             if k == 0 {
-                self.ids[i].store(id, AtOrd::Relaxed);
+                if id != 0 {
+                    self.ids[i].store(id, AtOrd::Relaxed);
+                }
                 self.keys[i].store(fp, AtOrd::Release);
                 self.size.fetch_add(1, AtOrd::Relaxed);
                 return None;
@@ -369,7 +376,10 @@ impl FpSet {
             while self.keys[i].load(AtOrd::Relaxed) != 0 {
                 i = self.next(i);
             }
-            self.ids[i].store(old.ids[j].load(AtOrd::Relaxed), AtOrd::Relaxed);
+            let id = old.ids[j].load(AtOrd::Relaxed);
+            if id != 0 {
+                self.ids[i].store(id, AtOrd::Relaxed);
+            }
             self.keys[i].store(k, AtOrd::Relaxed);
         }
     }
@@ -389,7 +399,10 @@ impl FpSet {
                 i = self.next(i);
             }
             *self.keys[i].get_mut() = k;
-            *self.ids[i].get_mut() = oi[j].load(AtOrd::Relaxed);
+            let id = oi[j].load(AtOrd::Relaxed);
+            if id != 0 {
+                *self.ids[i].get_mut() = id;
+            }
         }
     }
 }
@@ -528,12 +541,26 @@ impl Sink for IdSink<'_> {
 #[derive(Default)]
 pub(crate) struct IdStore {
     nv: usize,
+    /// the rows of the states from `base` on
     ids: Vec<crate::hashcons::Id>,
+    /// the states before `base` have been released, and so have those before `gone` (their rows are
+    /// still in `ids` until enough of them make moving the rest worth it)
+    base: usize,
+    gone: usize,
     opaque: Vec<Value>,
 }
 impl IdStore {
     fn row(&self, i: usize) -> &[crate::hashcons::Id] {
-        &self.ids[i * self.nv..(i + 1) * self.nv]
+        &self.ids[(i - self.base) * self.nv..(i - self.base + 1) * self.nv]
+    }
+    /// The rows of the states before `upto` are not needed again.
+    fn release(&mut self, upto: usize) {
+        self.gone = upto;
+        let (dead, held) = (upto - self.base, self.ids.len() / self.nv.max(1));
+        if dead >= 1 << 12 && dead * 2 >= held {
+            self.ids.drain(..dead * self.nv);
+            self.base = upto;
+        }
     }
     /// Appends a successor row of `rows`, interning the values it holds as values (those that cannot be
     /// interned stay values, in `opaque`).
@@ -703,6 +730,13 @@ pub struct Checker<'a> {
     /// keep every state alive then, so the search runs on values, values are not interned, and the
     /// step cache, whose keys are ids of interned values, is off.
     pub(crate) ext: Option<Box<crate::store::Stored>>,
+    /// A state is not kept once it has been expanded (`search` decides). A safety check reads such a
+    /// state again only to print a counterexample, and `rebuild_trace` gets it back by taking the steps
+    /// of the trace again. `state_at` gives the placeholder `empty` for a state that was released.
+    pub(crate) lean: bool,
+    /// `lean`: the fingerprint of every state, by which `rebuild_trace` knows a state again. (The
+    /// fingerprint set then holds no ids: see `FpSet`.)
+    pub(crate) fp_of: Vec<u64>,
 }
 
 pub const NO_PARENT: u32 = u32::MAX;
@@ -800,6 +834,8 @@ impl<'a> Checker<'a> {
             idmode: false,
             store: IdStore { nv: model.vars.len(), ..Default::default() },
             ext,
+            lean: false,
+            fp_of: vec![],
             level_end: usize::MAX,
             last_progress: 0.0,
             t_start: 0.0,
@@ -815,7 +851,7 @@ impl<'a> Checker<'a> {
     /// State `i`. The states found by the parallel search are kept serialized and rebuilt on demand.
     pub fn state_at(&self, i: usize) -> StateRef {
         if self.idmode {
-            return self.store.state(i);
+            return if i < self.store.gone { self.empty.clone() } else { self.store.state(i) };
         }
         if let Some(st) = &self.ext {
             return st.get(i).unwrap_or_else(|e| crate::store::fatal(&e));
@@ -823,8 +859,8 @@ impl<'a> Checker<'a> {
         let s = &self.states[i];
         #[cfg(not(target_arch = "wasm32"))]
         if Rc::ptr_eq(s, &self.empty) {
-            if let Some(p) = &self.par {
-                return p.load(i, self.nvars);
+            if let Some(t) = self.par.as_ref().and_then(|p| p.load(i, self.nvars)) {
+                return t;
             }
         }
         s.clone()
@@ -1129,13 +1165,23 @@ impl<'a> Checker<'a> {
         }
         self.outdeg[d as usize] += 1;
     }
-    /// The state just appended is of level `lvl`: only the first state of a level is noted.
+    /// The state just appended is of level `lvl` (only the first state of a level is noted) and has
+    /// fingerprint `fp`.
     #[inline]
-    pub(crate) fn note_level(&mut self, lvl: u32) {
+    pub(crate) fn note_state(&mut self, lvl: u32, fp: u64) {
         debug_assert!(lvl as usize <= self.level_first.len() + 1);
         if lvl as usize > self.level_first.len() {
             self.level_first.push(self.states.len() as u32 - 1);
         }
+        if self.lean {
+            self.fp_of.push(fp);
+        }
+    }
+    /// The id the fingerprint set is given for the state about to be appended: none when nothing
+    /// will ask the set for it.
+    #[inline]
+    pub(crate) fn set_id(&self) -> u32 {
+        if self.lean { 0 } else { self.states.len() as u32 }
     }
     /// The level of state `i` (1: an initial state).
     pub fn level_of(&self, i: usize) -> u32 {
@@ -1435,7 +1481,7 @@ impl<'a> Checker<'a> {
                 let fp = self.fingerprint(&s)?;
                 let nid = self.states.len();
                 id = nid as i64;
-                unseen = self.fps.put(fp, nid as u32).is_none();
+                unseen = self.fps.put(fp, self.set_id()).is_none();
                 if unseen {
                     if self.idmode {
                         s.with(|v| self.store.push_values(v));
@@ -1447,7 +1493,7 @@ impl<'a> Checker<'a> {
                         self.states.push(s.clone());
                     }
                     self.parent.push(NO_PARENT);
-                    self.note_level(1);
+                    self.note_state(1, fp);
                     self.act.push(-1);
                     self.inits.push(nid as u32);
                     if self.opts.record_graph {
@@ -1685,10 +1731,73 @@ impl<'a> Checker<'a> {
         self.eval_pred(&self.model.invariants[i], s, None)
     }
 
+    /// Puts back the states of `trace` that were released (`lean`), in order: an initial state is the
+    /// first one the initial predicate gives with the state's fingerprint, and a later state the first
+    /// successor of the state before it, by the step's action, with the state's fingerprint. That is
+    /// the state the search stored, because it stored the first state it met with that fingerprint.
+    fn rebuild_trace(&self, trace: &mut [TraceStep]) -> R<()> {
+        let m = self.model;
+        for j in 0..trace.len() {
+            if !Rc::ptr_eq(&trace[j].state, &self.empty) {
+                continue;
+            }
+            let id = trace[j].id as u32;
+            // the search's own test of a state it is about to store
+            let is = |from: Option<&StateRef>, t: &StateRef| -> R<bool> {
+                for c in &m.constraints {
+                    if !self.eval_pred(c, t, None)? {
+                        return Ok(false);
+                    }
+                }
+                if let Some(from) = from {
+                    for c in &m.action_constraints {
+                        if !self.eval_pred(c, from, Some(t))? {
+                            return Ok(false);
+                        }
+                    }
+                }
+                Ok(self.fingerprint(t)? == self.fp_of[id as usize])
+            };
+            let mut found: Option<StateRef> = None;
+            if j == 0 {
+                let r = Self::each_init(self.ev, m, self.nvars, &mut |s| {
+                    if is(None, &s)? {
+                        found = Some(s);
+                        return Err(Box::new(Fail::Found));
+                    }
+                    Ok(())
+                });
+                if found.is_none() {
+                    r?;
+                }
+            } else {
+                let (from, act) = (trace[j - 1].state.clone(), trace[j].action);
+                let (mut succs, mut acts) = (vec![], vec![]);
+                self.successors(&from, &mut succs, &mut acts)?;
+                for (t, a) in succs.iter().zip(&acts) {
+                    if Some(*a as usize) == act && is(Some(&from), t)? {
+                        found = Some(t.clone());
+                        break;
+                    }
+                }
+            }
+            match found {
+                Some(s) => trace[j].state = s,
+                None => return Err(Box::new(Fail::Check { status: "error", message: format!("state {} of the trace was not found again", j + 1) })),
+            }
+        }
+        Ok(())
+    }
+
     pub fn run(&mut self, events: &mut dyn Events) -> CheckResult {
-        let r = self.search(events);
+        let mut r = self.search(events);
         #[cfg(not(target_arch = "wasm32"))]
         crate::par::finish(self);
+        if self.lean {
+            if let Some(Err(e)) = r.trace.as_mut().map(|t| self.rebuild_trace(t)) {
+                r = self.error(format!("The counterexample could not be rebuilt.\n{}", self.describe_err(&e, false)), None);
+            }
+        }
         if let (Some(p), true) = (&self.plans, std::env::var_os("EVERYSTATE_EVAL_STATS").is_some()) {
             eprint!("{}", p.report());
         }
@@ -1711,6 +1820,13 @@ impl<'a> Checker<'a> {
         #[cfg(target_arch = "wasm32")]
         let parallel = false;
         self.idmode = self.flat && !parallel && self.ext.is_none();
+        // (the steps of a trace are taken again only when that can have no effect, and the states are
+        // all kept when something reads them later: the recorded graph of temporal properties and -dump)
+        self.lean = !self.opts.record_graph
+            && self.succ_state.is_none()
+            && self.ext.is_none()
+            && m.inits.iter().chain(&m.constraints).chain(&m.action_constraints).chain(&m.view).all(|p| crate::compile::same_again(p.e))
+            && m.actions.iter().all(|a| crate::compile::same_again(a.e));
         if let Some(r) = self.compute_init(events) {
             return r;
         }
@@ -1890,12 +2006,11 @@ impl<'a> Checker<'a> {
                     match row_fps[i] {
                         Some(fp) if m.invariants.is_empty() => {
                             // a new state that nothing looks at: no values are built for it
-                            let nid = self.states.len();
-                            self.fps.put(fp, nid as u32);
+                            self.fps.put(fp, self.set_id());
                             self.store.push_row(row, &r);
                             self.states.push(self.empty.clone());
                             self.parent.push(sid as u32);
-                            self.note_level(lvl + 1);
+                            self.note_state(lvl + 1, fp);
                             self.act.push(ai as i32);
                             if lvl + 1 > self.depth {
                                 self.depth = lvl + 1;
@@ -1952,7 +2067,7 @@ impl<'a> Checker<'a> {
                             None => self.fingerprint(&t)?,
                         };
                         let nid = self.states.len();
-                        match self.fps.put(fp, nid as u32) {
+                        match self.fps.put(fp, self.set_id()) {
                             None => {
                                 id = nid as i64;
                                 if idmode {
@@ -1973,7 +2088,7 @@ impl<'a> Checker<'a> {
                                     self.states.push(t.clone());
                                 }
                                 self.parent.push(sid as u32);
-                                self.note_level(lvl + 1);
+                                self.note_state(lvl + 1, fp);
                                 self.act.push(ai as i32);
                                 if record {
                                     self.succ.push(vec![]);
@@ -2074,6 +2189,13 @@ impl<'a> Checker<'a> {
                 r.trace = Some(self.trace_to(sid));
                 r.also = also;
                 return r;
+            }
+            if self.lean {
+                if idmode {
+                    self.store.release(sid + 1);
+                } else {
+                    self.states[sid] = self.empty.clone();
+                }
             }
             if sid & 1023 == 0 {
                 let now = ev.host.borrow().now_ms();

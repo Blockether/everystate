@@ -502,8 +502,29 @@ fn pure_builtin(d: &'static Def) -> bool {
     if pure_module(d.module) {
         return true;
     }
-    let n = name_str(d.name);
-    name_str(d.module).as_ref() == "TLC" && matches!(n.as_ref(), ":>" | "@@")
+    let (m, n) = (name_str(d.module), name_str(d.name));
+    if m.as_ref() == "TLC" && matches!(n.as_ref(), ":>" | "@@") {
+        return true;
+    }
+    // (`same_again`: operators the compiler and the step cache do not handle, but which have no effect
+    // and give the same value every time)
+    AGAIN.with(|a| a.get())
+        && match m.as_ref() {
+            "TLC" => matches!(n.as_ref(), "Assert" | "ToString" | "Permutations" | "SortSeq" | "TLCEval"),
+            "Functions" | "FiniteSetsExt" | "SequencesExt" | "Folds" | "Bitwise" | "BagsExt" | "Combinatorics" | "Relation" | "Graphs" | "UndirectedGraphs" | "DyadicRationals" | "VectorClocks" => true,
+            _ => false,
+        }
+}
+thread_local! {
+    static AGAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Does evaluating `n` a second time, in the same state, give the same value and have no effect (no
+/// output, no register or file written or read, no random choice, no clock)? Conservative, as `impure`.
+pub(crate) fn same_again(n: N) -> bool {
+    AGAIN.with(|a| a.set(true));
+    let r = !impure(n, &mut HashSet::new());
+    AGAIN.with(|a| a.set(false));
+    r
 }
 
 /// May evaluating `n` reach an operator with an effect? (Conservative: anything not understood counts.)

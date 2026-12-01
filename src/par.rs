@@ -1196,11 +1196,11 @@ fn merge_state(ck: &mut Checker, de: &RefCell<De>, c: &ChunkOut, k: usize, at: &
         let id = match e.kind {
             CAND => {
                 let nid = ck.states.len() as u32;
-                match put(e.fp, nid) {
+                match put(e.fp, ck.set_id()) {
                     None => {
                         ck.states.push(ck.empty.clone());
                         ck.parent.push(sid as u32);
-                        ck.note_level(lvl + 1);
+                        ck.note_state(lvl + 1, e.fp);
                         ck.act.push(e.act as i32);
                         if record {
                             ck.succ.push(vec![]);
@@ -1352,23 +1352,34 @@ pub fn finish(ck: &mut Checker) {
 }
 
 impl Par {
-    /// State `i`, which the parallel search found.
-    pub fn load(&self, i: usize, nvars: usize) -> StateRef {
-        let k = self.store.partition_point(|b| b.base <= i) - 1;
-        let b = &self.store[k];
-        match b.nums(i - b.base) {
+    /// State `i`, which the parallel search found; None when its level has been released (`release`).
+    pub fn load(&self, i: usize, nvars: usize) -> Option<StateRef> {
+        let b = self.store[..self.store.partition_point(|b| b.base <= i)].last()?;
+        if i - b.base >= b.len() {
+            return None;
+        }
+        Some(match b.nums(i - b.base) {
             Some(xs) => {
                 let mut de = self.de.borrow_mut();
                 StateData::new(xs.iter().map(|&x| self.dict.value(&mut de, x)).collect())
             }
             None => self.de.borrow_mut().state(b.get(i - b.base), nvars),
+        })
+    }
+    /// The levels whose states have all been expanded are not kept (`Checker::lean`).
+    fn release(&mut self, ck: &Checker) {
+        if ck.lean {
+            let head = ck.head;
+            self.store.retain(|b| b.base + b.len() > head);
         }
     }
     /// Rebuilds the states from `from` on that exist in serialized form only.
     fn materialize(&mut self, ck: &mut Checker, from: usize) {
         for i in from..ck.states.len() {
             if Rc::ptr_eq(&ck.states[i], &ck.empty) {
-                ck.states[i] = self.load(i, ck.model.vars.len());
+                if let Some(s) = self.load(i, ck.model.vars.len()) {
+                    ck.states[i] = s;
+                }
             }
         }
     }
@@ -1376,7 +1387,9 @@ impl Par {
     fn materialize_upto(&mut self, ck: &mut Checker, upto: usize) {
         for i in 0..upto {
             if Rc::ptr_eq(&ck.states[i], &ck.empty) {
-                ck.states[i] = self.load(i, ck.model.vars.len());
+                if let Some(s) = self.load(i, ck.model.vars.len()) {
+                    ck.states[i] = s;
+                }
             }
         }
     }
@@ -1426,7 +1439,7 @@ impl Par {
                     ck.depth = ck.depth.max(lvl + 1);
                 }
                 ck.sync_stats();
-                let hit = crate::liveness::expanded(ck, sid, &mut |ck, i| if Rc::ptr_eq(&ck.states[i], &ck.empty) { self.load(i, nvars) } else { ck.states[i].clone() });
+                let hit = crate::liveness::expanded(ck, sid, &mut |ck, i| if Rc::ptr_eq(&ck.states[i], &ck.empty) { self.load(i, nvars).expect("parallel search: a state of the recorded graph was released") } else { ck.states[i].clone() });
                 std::mem::swap(&mut ck.fps, &mut fps);
                 if let Some(r) = hit {
                     ck.fps = fps;
@@ -1561,10 +1574,10 @@ impl Par {
                 let e = &c.ent[ei];
                 ei += 1;
                 let nid = ck.states.len() as u32;
-                if ck.fps.put(e.fp, nid).is_none() {
+                if ck.fps.put(e.fp, ck.set_id()).is_none() {
                     ck.states.push(ck.empty.clone());
                     ck.parent.push(NO_PARENT);
-                    ck.note_level(1);
+                    ck.note_state(1, e.fp);
                     ck.act.push(-1);
                     ck.inits.push(nid);
                     if record {
@@ -1587,6 +1600,7 @@ impl Par {
         self.times.2 += ck.ev.host.borrow().now_ms() - t2;
         if found.len() > 0 {
             let found = Arc::new(found);
+            self.release(ck);
             self.store.push(found.clone());
             if p == n {
                 self.next = Some(found);
@@ -1688,7 +1702,7 @@ impl Par {
                     if win[ci][ei / 64] >> (ei % 64) & 1 == 1 {
                         ck.states.push(ck.empty.clone());
                         ck.parent.push(sid as u32);
-                        ck.note_level(lvl + 1);
+                        ck.note_state(lvl + 1, e.fp);
                         ck.act.push(e.act as i32);
                         nums.extend_from_slice(&c.nums[ei * nv..(ei + 1) * nv]);
                         fresh += 1;
@@ -1835,6 +1849,7 @@ impl Par {
         if found.len() > 0 {
             ck.depth = ck.depth.max(lvl + 1);
             let found = Arc::new(found);
+            self.release(ck);
             self.store.push(found.clone());
             if complete {
                 self.next = Some(found);
