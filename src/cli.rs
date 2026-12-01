@@ -1070,7 +1070,7 @@ fn write_dump(model: &Model, checker: &Checker, dump: &Dump, host: &HostRef) -> 
     // ranks: level -> state ids in insertion order
     let mut ranks: Vec<(u32, Vec<usize>)> = vec![];
     let mut rank = |i: usize, ranks: &mut Vec<(u32, Vec<usize>)>| {
-        let l = checker.level[i];
+        let l = checker.level_of(i);
         match ranks.iter_mut().find(|r| r.0 == l) {
             Some(r) => {
                 if !r.1.contains(&i) {

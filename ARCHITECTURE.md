@@ -294,6 +294,32 @@ traces are the same with any number of workers. There are two ways:
 
 Simulation and conformance use `Checker::successors` or `Evaluator::enumerate` directly.
 
+## Which states are kept
+
+A safety check reads a state it has already expanded for one thing only: to print a counterexample.
+So unless something else will read the states, the search does not keep them (`Checker::lean`):
+
+- **What is released.** The values of a state once it is expanded (`states[i]` becomes the
+  placeholder), its row of ids (`IdStore::release`), and in the parallel search the bytes or numbers of
+  a level once every state of it is expanded (`Par::release`). What stays per state is its
+  fingerprint in the set, the fingerprint again by state id (`fp_of`), its parent and its action. The
+  fingerprint set then stores no ids (`set_id` gives 0, which `FpSet` does not write, so the pages of
+  its id array are never touched).
+- **The counterexample.** `trace_to` gives the placeholder for a released state, and `Checker::run`
+  puts the states back at the end (`rebuild_trace`): the first initial state with the first state's
+  fingerprint, then at each step the first successor by the step's action, inside the model, with the
+  next state's fingerprint. That is the state the search stored, because it stored the first state it
+  met with that fingerprint; a state is told apart from another with the same VIEW or under SYMMETRY
+  by coming first, and from one outside a CONSTRAINT by being inside it.
+- **When states are kept instead.** With the recorded graph (temporal properties, `-dump`), with a state
+  store, and when the initial predicate, an action, a constraint or the VIEW may have an effect
+  (`compile::may_have_effect`: Print, TLCSet, a file, a random choice), since taking a step again would
+  repeat it.
+- **What must agree.** Every place that numbers a new state calls `note_state` with the fingerprint the
+  set was given, and `rebuild_trace` applies the tests the search applies before it stores a state
+  (constraints, action constraints, then the fingerprint). `test/cli.test.ts` compares rebuilt traces
+  with those of a search that keeps every state.
+
 ## The state store
 
 By default every state the search finds stays in memory until the run ends. With a state store
@@ -317,7 +343,7 @@ instead, and the result is the same: verdict, counts, depth, counterexample.
 - **What it costs.** Nothing may keep every state alive, so with a store the search runs on one worker,
   on values, without interning them and without the step cache (whose keys are ids of interned
   values). Where the id search is what makes a model fast, a store is several times slower.
-- **What stays in memory.** The fingerprint set and `parent`, `act`, `level`, `outdeg` (50 to 70 bytes
+- **What stays in memory.** The fingerprint set, `parent`, `act` and a placeholder per state (40 to 65 bytes
   per state); the recorded graph, with temporal properties or `-dump`; a state with a value that has no encoding (an
   operator, a lazy function, a set defined by a predicate), which is kept as it is.
 - **Failures.** The provider's first failure ends the search with "The state store failed: ..." and
@@ -405,7 +431,8 @@ level is merged at its end only, one state at a time, and never by `level_ids` (
   them; `checker::permute` maps model values through them.
 - **Where a new state is kept**: `compute_init` and the loop of `Checker::search` push it as a row of
   ids (`idmode`), to the state store (`ext`) or to `states`; `state_at` reads all three (and the
-  parallel search's bytes).
+  parallel search's bytes), and gives the placeholder for a state that was released ("Which states
+  are kept").
 - **The statements of the state store** (`store::sql`) are listed in `test/store.test.ts`, which fails
   on any other statement.
 

@@ -216,22 +216,43 @@ about 25,000 states runs no faster than on one worker, with 4× its CPU and 70 M
 (LeaseLock-fixed-f1: 0.018 s, 0.070 s CPU, 85 MB; eleven smaller Feynman configurations in
 `bench/search/rfd2-large11.md`).
 
-## The state store (2026-11-30)
+## Memory of a safety check (2026-12-01)
+
+A state is not kept once it has been expanded (ARCHITECTURE.md, "Which states are kept"). Peak RSS and
+wall time of 0.4.5 against the build with that change, one run each on a quiet machine:
+
+| model | distinct | workers | 0.4.5: s | MB | now: s | MB |
+|---|---:|---:|---:|---:|---:|---:|
+| MCLamportMutex | 724,274 | 1 | 13.67 | 605 | 13.82 | 121 |
+| MCLamportMutex | 724,274 | 4 | 4.21 | 246 | 4.11 | 140 |
+| MCNanoMedium | 530,587 | 1 | 19.73 | 639 | 19.76 | 215 |
+| MCNanoMedium | 530,587 | 4 | 6.11 | 327 | 6.32 | 271 |
+| MCbtree | 374,727 | 1 | 15.67 | 76 | 13.55 | 49 |
+| Detlefs (PlusCal test model) | 952,912 | 1 | 48.68 | 1004 | 46.20 | 142 |
+| Detlefs (PlusCal test model) | 952,912 | 4 | 15.00 | 618 | 13.64 | 215 |
+| Philosophers, 7 philosophers | 14,267,241 | 1 | 85.52 | 1087 | 78.82 | 732 |
+| Philosophers, 7 philosophers | 14,267,241 | 4 | 33.15 | 1075 | 31.21 | 888 |
+| MCBakery (every state is initial) | 655,200 | 1 | 8.54 | 87 | 8.81 | 92 |
+
+The last row is the case that gains nothing: no state can be released before all are found, and the
+fingerprint kept per state costs 5 MB.
+
+## The state store (2026-12-01)
 
 `-store sqlite:FILE` keeps the states in a SQLite database instead of memory (ARCHITECTURE.md, "The
 state store"). One worker, medians of 3 runs, the same binary with and without the option:
 
 | model | distinct | memory: wall s | peak RSS MB | sqlite: wall s | peak RSS MB | disk MB |
 |---|---:|---:|---:|---:|---:|---:|
-| MCLamportMutex | 724,274 | 12.53 | 607 | 12.85 | 70 | 98 |
-| MCNanoMedium | 530,587 | 19.43 | 641 | 21.43 | 70 | 197 |
-| MCbtree | 374,727 | 13.39 | 81 | 16.23 | 44 | 233 |
-| SimpleRegular | 277,726 | 2.80 | 64 | 4.45 | 44 | 40 |
+| MCLamportMutex | 724,274 | 13.63 | 119 | 14.57 | 63 | 98 |
+| MCNanoMedium | 530,587 | 21.01 | 215 | 23.09 | 66 | 197 |
+| MCbtree | 374,727 | 13.28 | 49 | 16.36 | 41 | 233 |
+| SimpleRegular | 277,726 | 2.91 | 59 | 4.56 | 38 | 40 |
 
-A store pays where states are large and mostly different (the first two rows). Where the search on
-value ids already keeps a state in a few bytes it saves little and costs more time, because with a
-store the search runs on values and without the step cache: several times more on the actor-style
-models of the previous section.
+Since a safety check no longer keeps expanded states, what a store still takes out of memory is the
+values that states share (the first two rows). Where the search on value ids already keeps those
+small it saves little and costs more time, because with a store the search runs on values and
+without the step cache: several times more on the actor-style models of the previous section.
 
 ## Machine and versions
 
