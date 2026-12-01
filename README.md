@@ -283,7 +283,19 @@ tree-walking interpreter alone.
 
 ## How it is checked
 
-Real TLC is the reference (details in [CONFORMANCE.md](CONFORMANCE.md)):
+Real TLC is the reference (details in [CONFORMANCE.md](CONFORMANCE.md)).
+
+**Which TLC.** everystate follows TLC's development build of 6 November 2026
+([tlaplus/tlaplus@d8fb231](https://github.com/tlaplus/tlaplus/commit/d8fb231)): the gates run side by
+side with that `tla2tools.jar`. It is newer than the latest release, TLC 2.19 (tla2tools 1.7.4), and
+where the two differ everystate does what the newer one does. The difference you are most likely to
+meet: `SUBSET`, `UNION` and `DOMAIN` now have the precedence the language definition gives them (8, 8
+and 9; through 2.19 they bound as tightly as 10 to 13). So `UNION S \cup T`, which 2.19 reads as
+`(UNION S) \cup T`, is a precedence conflict in current TLC and here: write the parentheses, which
+every version accepts. (The first line of output reads "TLC2 Version 2.19": that names the latest
+release, not the build followed.)
+
+Checked against it:
 
 - [tlaplus/Examples](https://github.com/tlaplus/Examples), models up to 5 s: 122 of 122 match on
   result and exact state counts.
