@@ -1226,9 +1226,8 @@ impl<'a, 'b> Liveness<'a, 'b> {
             have_loop_action = loop_action.is_some();
         }
         let stutter = steps.len() - 1 == loop_start && !have_loop_action;
-        let names: Vec<&String> = self.model.live_props.iter().map(|p| &p.name).collect();
         let mut r = c.result("liveness");
-        r.name = if names.len() == 1 { Some(names[0].clone()) } else { None };
+        r.name = live_name(&self.model.live_props);
         r.trace = Some(steps);
         r.loop_to = Some(if stutter { -1 } else { loop_start as i64 });
         r.loop_action = loop_action;
@@ -1471,6 +1470,13 @@ impl OnflyGroup {
     }
 }
 
+/// The property that a liveness counterexample violates: known when every checked part comes from one
+/// property, as `\A j \in S : P(j)` gives one part for each `j`.
+fn live_name(props: &[Pred]) -> Option<String> {
+    let first = &props.first()?.name;
+    props.iter().all(|p| &p.name == first).then(|| first.clone())
+}
+
 /// State `sid` has just been expanded (its successors are recorded, `ck.head` is past it). Returns the
 /// result that ends the run: a counterexample to a safety-shaped temporal property that this state
 /// completes, or an error in evaluating one. `load` gives an expanded state by its number.
@@ -1507,9 +1513,7 @@ pub(crate) fn expanded(ck: &mut Checker, sid: usize, load: &mut dyn FnMut(&Check
                     steps.push(TraceStep { state: load(c, s), action, id: s as i64 });
                 }
                 let mut r = c.result("liveness");
-                if c.model.live_props.len() == 1 {
-                    r.name = Some(c.model.live_props[0].name.clone());
-                }
+                r.name = live_name(&c.model.live_props);
                 r.trace = Some(steps);
                 r.loop_to = Some(-1);
                 r.finite = true;

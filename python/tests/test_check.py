@@ -163,3 +163,16 @@ def test_a_trace_error_gives_its_line():
         es.conform("T", [], config="INIT Init\nNEXT Next\n", modules={"T": spec}).status
         == "trace-error"
     )
+
+
+def test_a_quantified_liveness_property_keeps_its_name():
+    spec = (
+        "---- MODULE Q ----\nCONSTANT Jobs\nVARIABLE state\n"
+        'Init == state = [j \\in Jobs |-> "pending"]\n'
+        "Idle == UNCHANGED state\n"
+        "Spec == Init /\\ [][Idle]_state\n"
+        'Finishes == \\A j \\in Jobs : <>(state[j] = "done")\n===='
+    )
+    cfg = "SPECIFICATION Spec\nCONSTANT Jobs = {j1, j2}\nPROPERTY Finishes\n"
+    r = es.check("Q", config=cfg, modules={"Q": spec}, deadlock=False)
+    assert (r.status, r.property) == ("liveness", "Finishes")
