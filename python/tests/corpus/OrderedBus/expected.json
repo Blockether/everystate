@@ -1,0 +1,28 @@
+{
+  "root": "OrderedBus.tla",
+  "config": "OrderedBus.cfg",
+  "tags": [
+    "agent-system",
+    "messages",
+    "order",
+    "functions",
+    "nested-values",
+    "sequences",
+    "records",
+    "model-values"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 1000,
+  "generated": 3601,
+  "depth": 19,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "root": "EmptyInit.tla",
+  "config": "EmptyInit.cfg",
+  "tags": [
+    "vacuity",
+    "empty-init"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 0,
+  "generated": 0,
+  "depth": 0,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "vacuous": true
+}

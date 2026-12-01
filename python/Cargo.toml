@@ -1,0 +1,24 @@
+[package]
+name = "everystate-python"
+version = "0.4.5"
+edition = "2021"
+publish = false
+description = "Python binding of everystate: the checker runs in the Python process"
+license = "MIT"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+everystate = { path = ".." }
+pyo3 = { version = "0.28", features = ["abi3-py310"] }
+mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
+
+# A panic must unwind to the binding, which turns it into a Python exception.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+debug = false

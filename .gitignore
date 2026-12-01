@@ -5,3 +5,8 @@ target
 native/
 .claude/worktrees/
 refs/
+python/.venv/
+python/**/__pycache__/
+python/everystate/*.so
+python/.pytest_cache/
+python/.hypothesis/

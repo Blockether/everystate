@@ -1,0 +1,26 @@
+{
+  "root": "LeaseQueueDuplicate.tla",
+  "config": "LeaseQueueDuplicate.cfg",
+  "tags": [
+    "agent-system",
+    "leases",
+    "retries",
+    "invariant-failure",
+    "records"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "invariant",
+  "property": "AtMostOnce",
+  "distinct": 14,
+  "generated": 16,
+  "depth": 6,
+  "queue": 3,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "min_trace_states": 6
+}

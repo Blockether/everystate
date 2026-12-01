@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)",
+    "release": "v1.7.4",
+    "sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+  },
+  "reference_cli": {
+    "engine": "everystate-cli",
+    "version": "0.4.5",
+    "commit": "f29be2b25bea4e11a02d8232a5d5b671d113bf07"
+  },
+  "cases": [
+    {
+      "name": "AuditView",
+      "tags": [
+        "view",
+        "merging",
+        "parallel-actions"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "Bakery",
+      "tags": [
+        "mutex",
+        "pluscal",
+        "benchmark"
+      ],
+      "size": "large"
+    },
+    {
+      "name": "Deadlock",
+      "tags": [
+        "deadlock",
+        "parallel-interleavings"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "DieHard",
+      "tags": [
+        "jugs",
+        "invariant-failure"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "DiningPhilosophers",
+      "tags": [
+        "mutex",
+        "pluscal",
+        "translated",
+        "liveness-pass"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "EWD840",
+      "tags": [
+        "termination-detection",
+        "weak-fairness",
+        "liveness-pass"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "EmptyInit",
+      "tags": [
+        "vacuity",
+        "empty-init"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "ExitRequested",
+      "tags": [
+        "early-stop",
+        "tlcset-exit"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "FairnessLoop",
+      "tags": [
+        "weak-fairness",
+        "strong-fairness",
+        "liveness-failure",
+        "lasso"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "FairnessStutter",
+      "tags": [
+        "weak-fairness",
+        "liveness-failure",
+        "stutter"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "LeaseQueue",
+      "tags": [
+        "agent-system",
+        "leases",
+        "crashes",
+        "retries",
+        "parameterized-actions",
+        "model-values",
+        "mixed-values",
+        "strong-fairness",
+        "weak-fairness",
+        "liveness-pass",
+        "sequences",
+        "records"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "LeaseQueueDuplicate",
+      "tags": [
+        "agent-system",
+        "leases",
+        "retries",
+        "invariant-failure",
+        "records"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "LossyFIFO",
+      "tags": [
+        "channel",
+        "loss",
+        "retransmission",
+        "weak-fairness",
+        "strong-fairness",
+        "liveness-pass"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "OrderedBus",
+      "tags": [
+        "agent-system",
+        "messages",
+        "order",
+        "functions",
+        "nested-values",
+        "sequences",
+        "records",
+        "model-values"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "OrderedBusLarge",
+      "tags": [
+        "agent-system",
+        "messages",
+        "order",
+        "nested-values",
+        "benchmark"
+      ],
+      "size": "large"
+    },
+    {
+      "name": "Paxos",
+      "tags": [
+        "consensus",
+        "parameterized-actions",
+        "sets"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "RetryGridLarge",
+      "tags": [
+        "retries",
+        "constraint",
+        "parallel-interleavings",
+        "benchmark"
+      ],
+      "size": "large"
+    },
+    {
+      "name": "StaleCache",
+      "tags": [
+        "agent-system",
+        "cache",
+        "invalidation",
+        "invariant-failure",
+        "long-trace",
+        "sets",
+        "strings",
+        "negative-integers"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "SymmetricWorkers",
+      "tags": [
+        "symmetry",
+        "parameterized-actions",
+        "model-values",
+        "sets"
+      ],
+      "size": "small"
+    },
+    {
+      "name": "TwoPhase",
+      "tags": [
+        "transactions",
+        "parameterized-actions"
+      ],
+      "size": "small"
+    }
+  ],
+  "disagreements": [
+    {
+      "case": "EmptyInit",
+      "tlc": {
+        "generated": 0,
+        "distinct": 0,
+        "queue": 0,
+        "status": "ok",
+        "property": null,
+        "depth": 1
+      },
+      "everystate_cli": {
+        "status": "ok",
+        "property": null,
+        "distinct": 0,
+        "generated": 0,
+        "depth": 0,
+        "queue": 0
+      },
+      "reason": "TLC counts depth 1 for an empty initial set. Everystate counts depth 0."
+    }
+  ]
+}

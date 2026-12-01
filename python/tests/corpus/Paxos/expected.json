@@ -1,0 +1,57 @@
+{
+  "root": "MCPaxos.tla",
+  "config": "MCPaxos.cfg",
+  "tags": [
+    "consensus",
+    "parameterized-actions",
+    "sets"
+  ],
+  "size": "small",
+  "source": {
+    "url": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/Paxos/MCPaxos.tla",
+    "commit": "334c3983a2f44ac78fce89d1d20aa79ceb3e6987",
+    "files": {
+      "Consensus.tla": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/Paxos/Consensus.tla",
+      "MCPaxos.cfg": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/Paxos/MCPaxos.cfg",
+      "MCPaxos.tla": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/Paxos/MCPaxos.tla",
+      "Paxos.tla": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/Paxos/Paxos.tla",
+      "Voting.tla": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/Paxos/Voting.tla"
+    },
+    "dependencies": {
+      "FiniteSetTheorems.tla": {
+        "url": "https://github.com/tlaplus/tlapm/blob/ff40755301b84455d368f9f8b13fe9fdb0bc9407/library/FiniteSetTheorems.tla",
+        "commit": "ff40755301b84455d368f9f8b13fe9fdb0bc9407"
+      },
+      "Folds.tla": {
+        "url": "https://github.com/tlaplus/CommunityModules/blob/057f66c9ccb4a2d1ea5798cb37116b9ab3a2f8f3/modules/Folds.tla",
+        "commit": "057f66c9ccb4a2d1ea5798cb37116b9ab3a2f8f3"
+      },
+      "Functions.tla": {
+        "url": "https://github.com/tlaplus/CommunityModules/blob/057f66c9ccb4a2d1ea5798cb37116b9ab3a2f8f3/modules/Functions.tla",
+        "commit": "057f66c9ccb4a2d1ea5798cb37116b9ab3a2f8f3"
+      },
+      "NaturalsInduction.tla": {
+        "url": "https://github.com/tlaplus/tlapm/blob/ff40755301b84455d368f9f8b13fe9fdb0bc9407/library/NaturalsInduction.tla",
+        "commit": "ff40755301b84455d368f9f8b13fe9fdb0bc9407"
+      },
+      "TLAPS.tla": {
+        "url": "https://github.com/tlaplus/tlapm/blob/ff40755301b84455d368f9f8b13fe9fdb0bc9407/library/TLAPS.tla",
+        "commit": "ff40755301b84455d368f9f8b13fe9fdb0bc9407"
+      },
+      "WellFoundedInduction.tla": {
+        "url": "https://github.com/tlaplus/tlapm/blob/ff40755301b84455d368f9f8b13fe9fdb0bc9407/library/WellFoundedInduction.tla",
+        "commit": "ff40755301b84455d368f9f8b13fe9fdb0bc9407"
+      }
+    }
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 25,
+  "generated": 82,
+  "depth": 9,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

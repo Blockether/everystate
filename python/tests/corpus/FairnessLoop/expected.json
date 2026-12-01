@@ -1,0 +1,25 @@
+{
+  "root": "FairnessLoop.tla",
+  "config": "FairnessLoop.cfg",
+  "tags": [
+    "weak-fairness",
+    "strong-fairness",
+    "liveness-failure",
+    "lasso"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "liveness",
+  "property": "EventuallyDone",
+  "distinct": 3,
+  "generated": 5,
+  "depth": 3,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "loop_to": 0
+}

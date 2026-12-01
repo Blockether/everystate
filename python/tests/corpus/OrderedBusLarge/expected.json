@@ -1,0 +1,25 @@
+{
+  "root": "OrderedBusLarge.tla",
+  "config": "OrderedBusLarge.cfg",
+  "tags": [
+    "agent-system",
+    "messages",
+    "order",
+    "nested-values",
+    "benchmark"
+  ],
+  "size": "large",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 614656,
+  "generated": 3687937,
+  "depth": 49,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

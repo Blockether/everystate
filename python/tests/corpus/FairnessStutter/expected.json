@@ -1,0 +1,24 @@
+{
+  "root": "FairnessStutter.tla",
+  "config": "FairnessStutter.cfg",
+  "tags": [
+    "weak-fairness",
+    "liveness-failure",
+    "stutter"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "liveness",
+  "property": "EventuallyDone",
+  "distinct": 3,
+  "generated": 3,
+  "depth": 3,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "stutters": true
+}

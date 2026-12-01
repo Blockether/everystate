@@ -1,0 +1,24 @@
+{
+  "root": "SymmetricWorkers.tla",
+  "config": "SymmetricWorkers.cfg",
+  "tags": [
+    "symmetry",
+    "parameterized-actions",
+    "model-values",
+    "sets"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 5,
+  "generated": 21,
+  "depth": 5,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

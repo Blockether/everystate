@@ -1,0 +1,23 @@
+{
+  "root": "AuditView.tla",
+  "config": "AuditView.cfg",
+  "tags": [
+    "view",
+    "merging",
+    "parallel-actions"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 5,
+  "generated": 9,
+  "depth": 5,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

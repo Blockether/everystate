@@ -1,0 +1,28 @@
+{
+  "root": "DieHard.tla",
+  "config": "DieHard.cfg",
+  "tags": [
+    "jugs",
+    "invariant-failure"
+  ],
+  "size": "small",
+  "source": {
+    "url": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/DieHard/DieHard.tla",
+    "commit": "334c3983a2f44ac78fce89d1d20aa79ceb3e6987",
+    "files": {
+      "DieHard.cfg": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/DieHard/DieHard.cfg",
+      "DieHard.tla": "https://github.com/tlaplus/Examples/blob/334c3983a2f44ac78fce89d1d20aa79ceb3e6987/specifications/DieHard/DieHard.tla"
+    }
+  },
+  "status": "invariant",
+  "property": "NotSolved",
+  "distinct": 14,
+  "generated": 73,
+  "depth": 7,
+  "queue": 1,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "min_trace_states": 7
+}

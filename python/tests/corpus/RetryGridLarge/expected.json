@@ -1,0 +1,24 @@
+{
+  "root": "RetryGridLarge.tla",
+  "config": "RetryGridLarge.cfg",
+  "tags": [
+    "retries",
+    "constraint",
+    "parallel-interleavings",
+    "benchmark"
+  ],
+  "size": "large",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 251206,
+  "generated": 739346,
+  "depth": 256,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

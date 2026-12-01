@@ -1,0 +1,29 @@
+{
+  "root": "StaleCache.tla",
+  "config": "StaleCache.cfg",
+  "tags": [
+    "agent-system",
+    "cache",
+    "invalidation",
+    "invariant-failure",
+    "long-trace",
+    "sets",
+    "strings",
+    "negative-integers"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "invariant",
+  "property": "ValidWhenClean",
+  "distinct": 26,
+  "generated": 26,
+  "depth": 25,
+  "queue": 1,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "min_trace_states": 25
+}

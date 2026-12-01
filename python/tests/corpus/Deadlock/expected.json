@@ -1,0 +1,23 @@
+{
+  "root": "Deadlock.tla",
+  "config": "Deadlock.cfg",
+  "tags": [
+    "deadlock",
+    "parallel-interleavings"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "deadlock",
+  "property": null,
+  "distinct": 4,
+  "generated": 5,
+  "depth": 3,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "min_trace_states": 3
+}

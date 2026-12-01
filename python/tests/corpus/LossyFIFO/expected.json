@@ -1,0 +1,26 @@
+{
+  "root": "LossyFIFO.tla",
+  "config": "LossyFIFO.cfg",
+  "tags": [
+    "channel",
+    "loss",
+    "retransmission",
+    "weak-fairness",
+    "strong-fairness",
+    "liveness-pass"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 46,
+  "generated": 107,
+  "depth": 16,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

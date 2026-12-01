@@ -1,0 +1,32 @@
+{
+  "root": "LeaseQueue.tla",
+  "config": "LeaseQueue.cfg",
+  "tags": [
+    "agent-system",
+    "leases",
+    "crashes",
+    "retries",
+    "parameterized-actions",
+    "model-values",
+    "mixed-values",
+    "strong-fairness",
+    "weak-fairness",
+    "liveness-pass",
+    "sequences",
+    "records"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 41,
+  "generated": 63,
+  "depth": 10,
+  "queue": 0,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "root": "ExitRequested.tla",
+  "config": "ExitRequested.cfg",
+  "tags": [
+    "early-stop",
+    "tlcset-exit"
+  ],
+  "size": "small",
+  "source": {
+    "kind": "original"
+  },
+  "status": "ok",
+  "property": null,
+  "distinct": 7,
+  "generated": 7,
+  "depth": 7,
+  "queue": 1,
+  "oracle": {
+    "engine": "tlc",
+    "version": "2.19 (5a47802)"
+  },
+  "stopped": "exit",
+  "exhaustive": false
+}

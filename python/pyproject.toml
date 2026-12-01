@@ -1,0 +1,21 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "everystate"
+description = "The everystate TLA+ model checker, in process: verdicts, traces and state graphs as Python data."
+requires-python = ">=3.10"
+license = "MIT"
+dynamic = ["version"]
+
+[dependency-groups]
+dev = ["pytest>=8", "hypothesis>=6.100"]
+
+[tool.maturin]
+module-name = "everystate._native"
+python-source = "."
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
