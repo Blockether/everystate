@@ -109,6 +109,8 @@ jobs:
           mkdir dist
           for dir in artifacts/everystate-*; do
             name=$(basename "$dir")
+            # (an artifact comes back without its file modes: the binary must be executable in the archive)
+            chmod 755 "$dir"/*
             (cd "$dir" && tar czf "../../dist/$name.tar.gz" *)
           done
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
