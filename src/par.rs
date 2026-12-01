@@ -1200,7 +1200,7 @@ fn merge_state(ck: &mut Checker, de: &RefCell<De>, c: &ChunkOut, k: usize, at: &
                     None => {
                         ck.states.push(ck.empty.clone());
                         ck.parent.push(sid as u32);
-                        ck.level.push(lvl + 1);
+                        ck.note_level(lvl + 1);
                         ck.act.push(e.act as i32);
                         if record {
                             ck.succ.push(vec![]);
@@ -1228,7 +1228,7 @@ fn merge_state(ck: &mut Checker, de: &RefCell<De>, c: &ChunkOut, k: usize, at: &
             }
         }
     }
-    ck.outdeg.push(fresh);
+    ck.note_outdeg(fresh);
 }
 /// `merge_chunk` into the checker's own fingerprint set.
 #[allow(clippy::too_many_arguments)]
@@ -1564,7 +1564,7 @@ impl Par {
                 if ck.fps.put(e.fp, nid).is_none() {
                     ck.states.push(ck.empty.clone());
                     ck.parent.push(NO_PARENT);
-                    ck.level.push(1);
+                    ck.note_level(1);
                     ck.act.push(-1);
                     ck.inits.push(nid);
                     if record {
@@ -1672,9 +1672,7 @@ impl Par {
         let mut found = Batch::numbered(ck.states.len(), nv);
         ck.states.reserve(news);
         ck.parent.reserve(news);
-        ck.level.reserve(news);
         ck.act.reserve(news);
-        ck.outdeg.reserve(p);
         let nums = &mut found.nums.as_mut().unwrap().1;
         nums.reserve(news * nv);
         for (ci, c) in chunks.iter().enumerate() {
@@ -1690,14 +1688,14 @@ impl Par {
                     if win[ci][ei / 64] >> (ei % 64) & 1 == 1 {
                         ck.states.push(ck.empty.clone());
                         ck.parent.push(sid as u32);
-                        ck.level.push(lvl + 1);
+                        ck.note_level(lvl + 1);
                         ck.act.push(e.act as i32);
                         nums.extend_from_slice(&c.nums[ei * nv..(ei + 1) * nv]);
                         fresh += 1;
                     }
                     ei += 1;
                 }
-                ck.outdeg.push(fresh);
+                ck.note_outdeg(fresh);
             }
         }
         debug_assert!(NO_PARENT as usize > ck.states.len());
@@ -1737,7 +1735,7 @@ impl Par {
                 Arc::new(f)
             }
         };
-        let lvl = ck.level[a];
+        let lvl = ck.level_of(a);
         let chunk = self.chunk(n);
         let t1 = ck.ev.host.borrow().now_ms();
         if self.stats.0 == 0 && self.times.0 == 0.0 {

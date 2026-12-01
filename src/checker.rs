@@ -640,7 +640,9 @@ pub struct Checker<'a> {
     pub opts: CheckOptions,
     pub states: Vec<StateRef>,
     pub parent: Vec<u32>,
-    pub level: Vec<u32>,
+    /// The id of the first state of each level (level 1: the initial states). States are numbered level
+    /// by level, so this gives every state's level (`level_of`) without a number per state.
+    pub(crate) level_first: Vec<u32>,
     pub act: Vec<i32>,
     /// recorded graph: successor ids / actions per state (if record_graph)
     pub succ: Vec<Vec<u32>>,
@@ -659,7 +661,7 @@ pub struct Checker<'a> {
     perms: Vec<Vec<u32>>,
     /// memo of `permute` for compound values: (value hash, permutation index) -> (value, its image)
     perm_memo: std::cell::RefCell<std::collections::HashMap<(u64, u32), (Value, Option<Value>)>>,
-    pub(crate) outdeg: Vec<u32>,
+    pub(crate) outdeg: Vec<u64>,
     pub(crate) cur_level: u32,
     /// Also the placeholder in `states` for a state that the parallel search holds in serialized form
     /// only (see `state_at`).
@@ -759,7 +761,7 @@ impl<'a> Checker<'a> {
             opts,
             states: vec![],
             parent: vec![],
-            level: vec![],
+            level_first: vec![],
             act: vec![],
             succ: vec![],
             succ_act: vec![],
@@ -1100,15 +1102,44 @@ impl<'a> Checker<'a> {
     }
 
     fn outdegree(&self) -> Option<Outdegree> {
-        if self.outdeg.is_empty() {
+        // (`outdeg[d]`: how many states have `d` new successors; the figures are those of the sorted list)
+        let n: u64 = self.outdeg.iter().sum();
+        if n == 0 {
             return None;
         }
-        let mut d = self.outdeg.clone();
-        d.sort_unstable();
-        let sum: u64 = d.iter().map(|x| *x as u64).sum();
-        let avg = (sum as f64 / d.len() as f64 + 0.5).floor() as u32;
-        let p = ((d.len() as f64 * 0.95).ceil() as usize).saturating_sub(1).min(d.len() - 1);
-        Some(Outdegree { min: d[0], avg, p95: d[p], max: d[d.len() - 1] })
+        let sum: u64 = self.outdeg.iter().enumerate().map(|(d, c)| d as u64 * c).sum();
+        let avg = (sum as f64 / n as f64 + 0.5).floor() as u32;
+        let p = ((n as f64 * 0.95).ceil() as u64).saturating_sub(1).min(n - 1);
+        let (mut seen, mut p95) = (0u64, 0u32);
+        for (d, c) in self.outdeg.iter().enumerate() {
+            seen += c;
+            if seen > p {
+                p95 = d as u32;
+                break;
+            }
+        }
+        let min = self.outdeg.iter().position(|c| *c > 0).unwrap_or(0) as u32;
+        Some(Outdegree { min, avg, p95, max: self.outdeg.len() as u32 - 1 })
+    }
+    /// A state has been expanded and has `d` new successors.
+    #[inline]
+    pub(crate) fn note_outdeg(&mut self, d: u32) {
+        if self.outdeg.len() <= d as usize {
+            self.outdeg.resize(d as usize + 1, 0);
+        }
+        self.outdeg[d as usize] += 1;
+    }
+    /// The state just appended is of level `lvl`: only the first state of a level is noted.
+    #[inline]
+    pub(crate) fn note_level(&mut self, lvl: u32) {
+        debug_assert!(lvl as usize <= self.level_first.len() + 1);
+        if lvl as usize > self.level_first.len() {
+            self.level_first.push(self.states.len() as u32 - 1);
+        }
+    }
+    /// The level of state `i` (1: an initial state).
+    pub fn level_of(&self, i: usize) -> u32 {
+        self.level_first.partition_point(|&f| f as usize <= i) as u32
     }
 
     pub fn trace_to(&self, id: usize) -> Vec<TraceStep> {
@@ -1416,7 +1447,7 @@ impl<'a> Checker<'a> {
                         self.states.push(s.clone());
                     }
                     self.parent.push(NO_PARENT);
-                    self.level.push(1);
+                    self.note_level(1);
                     self.act.push(-1);
                     self.inits.push(nid as u32);
                     if self.opts.record_graph {
@@ -1757,7 +1788,7 @@ impl<'a> Checker<'a> {
             } else {
                 self.states[sid].clone()
             };
-            let lvl = self.level[sid];
+            let lvl = self.level_of(sid);
             self.cur_level = lvl;
             self.sync_stats();
             succs.clear();
@@ -1864,7 +1895,7 @@ impl<'a> Checker<'a> {
                             self.store.push_row(row, &r);
                             self.states.push(self.empty.clone());
                             self.parent.push(sid as u32);
-                            self.level.push(lvl + 1);
+                            self.note_level(lvl + 1);
                             self.act.push(ai as i32);
                             if lvl + 1 > self.depth {
                                 self.depth = lvl + 1;
@@ -1942,7 +1973,7 @@ impl<'a> Checker<'a> {
                                     self.states.push(t.clone());
                                 }
                                 self.parent.push(sid as u32);
-                                self.level.push(lvl + 1);
+                                self.note_level(lvl + 1);
                                 self.act.push(ai as i32);
                                 if record {
                                     self.succ.push(vec![]);
@@ -2025,7 +2056,7 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            self.outdeg.push(fresh);
+            self.note_outdeg(fresh);
             let dead = succ_act.is_empty() && self.opts.check_deadlock;
             // state `sid` is expanded: does it complete a counterexample to a safety-shaped temporal
             // property? (par.rs: the same call in the merge.) TLC reports a deadlock first and then this.
