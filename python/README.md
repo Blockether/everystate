@@ -54,3 +54,20 @@ parses the DOT file in Python, which is how a Python program got the graph befor
 
 A check without the graph is 2-5x faster than the CLI. A small check costs about 0.3 ms;
 for many small checks, give `workers=1`, because starting the worker threads costs about 0.3 ms.
+
+## Release
+
+Keep `python/Cargo.toml` at the engine version. Tag the commit `python-v<version>` and push the
+tag. The `Python wheels` workflow tests the wheel of each platform against `python/tests` and
+publishes the wheels in the GitHub release of the tag.
+
+If GitHub gives the fork no macOS runner, the release goes out without the macOS wheel. Build,
+test and upload it on an Apple silicon Mac:
+
+```bash
+cd python
+MACOSX_DEPLOYMENT_TARGET=11.0 maturin build --release --out dist
+python -m venv /tmp/smoke && /tmp/smoke/bin/pip install dist/*.whl pytest hypothesis
+(cd tests && /tmp/smoke/bin/python -m pytest -q --import-mode=importlib .)
+gh release upload python-v<version> dist/everystate-<version>-cp310-abi3-macosx_11_0_arm64.whl
+```

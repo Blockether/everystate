@@ -44,8 +44,7 @@ jobs:
             args: ""
     runs-on: ${{ matrix.os }}
     # GitHub does not always give this fork a hosted macOS runner. Then the release goes out
-    # without it, and RELEASING.md tells how to build and upload the macOS wheel.
-    continue-on-error: ${{ matrix.name == 'macos-arm64' }}
+    # without it, and python/README.md tells how to build and upload the macOS wheel.
     defaults:
       run:
         shell: bash
@@ -95,7 +94,8 @@ jobs:
 
   release:
     name: Publish the wheels
-    if: startsWith(github.ref, 'refs/tags/python-v')
+    # Also runs when the macOS job found no runner; the step below requires the other wheels.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/python-v') }}
     needs: wheel
     runs-on: ubuntu-latest
     permissions:
@@ -119,6 +119,14 @@ jobs:
           pattern: wheel-*
           path: dist
           merge-multiple: true
+
+      - name: Check that the Linux and Windows wheels are present
+        run: |
+          set -euo pipefail
+          ls dist
+          for plat in manylinux_2_35_x86_64 manylinux_2_35_aarch64 win_amd64; do
+            ls dist/*-"$plat".whl > /dev/null
+          done
 
       - name: Create the release
         env:
