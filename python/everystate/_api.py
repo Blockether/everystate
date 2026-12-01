@@ -171,7 +171,8 @@ def conform(
     elif isinstance(trace, str):
         text = trace
     else:
-        text = json.dumps(list(trace))
+        # One observation per line: a reported line is the 1-based position in the list.
+        text = "\n".join(json.dumps(x) for x in trace)
     t0 = time.perf_counter()
     report = json.loads(
         _native.conform(
@@ -194,9 +195,9 @@ def conform(
         mapped = status
     return ConformResult(
         status=mapped,
-        failed_line=report.get("failed", {}).get("line")
+        failed_line=report["failed"].get("line", report.get("line"))
         if isinstance(report.get("failed"), dict)
-        else report.get("failed"),
+        else report.get("line"),
         message=report.get("message"),
         report=report,
         duration_ms=(time.perf_counter() - t0) * 1e3,

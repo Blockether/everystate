@@ -145,3 +145,21 @@ def test_the_default_diagram_is_mermaid():
         deadlock=False,
     )
     assert ok.is_passed and ok.mermaid().startswith("stateDiagram-v2")
+
+
+def test_a_trace_error_gives_its_line():
+    spec = "---- MODULE T ----\nVARIABLE x\nInit == x = 0\nNext == UNCHANGED x\n===="
+    trace = [{"state": {"x": 0}}, {"state": {"y": 1}}]
+    r = es.conform("T", trace, config="INIT Init\nNEXT Next\n", modules={"T": spec})
+    assert (r.status, r.failed_line) == ("trace-error", 2)
+    r = es.conform(
+        "T",
+        [{"state": {"x": 0}}, {"state": {"x": 1}}],
+        config="INIT Init\nNEXT Next\n",
+        modules={"T": spec},
+    )
+    assert (r.status, r.failed_line) == ("mismatch", 2)
+    assert (
+        es.conform("T", [], config="INIT Init\nNEXT Next\n", modules={"T": spec}).status
+        == "trace-error"
+    )

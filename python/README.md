@@ -57,7 +57,7 @@ for many small checks, give `workers=1`, because starting the worker threads cos
 
 ## Release
 
-Keep `python/Cargo.toml` at the engine version. Tag the commit `python-v<version>` and push the
+Set `python/Cargo.toml` to the engine version. When the binding needs engine fixes that are only in pending changesets, use the next version that those changesets will release. Tag the commit `python-v<version>` and push the
 tag. The `Python wheels` workflow tests the wheel of each platform against `python/tests` and
 publishes the wheels in the GitHub release of the tag.
 

@@ -263,6 +263,13 @@ test('trace formats: JSON Lines, a JSON array, objects; other keys and entries a
   assert.equal(two('﻿{"state":{"x":0}}').status, 'conforms');
   assert.equal(two('{"state":{"x":0}}\n{"action":"IncX","state":{"x":1e0}}').status, 'conforms');
   assert.equal(two('{"state":{"x":0,"y":"\\u0041"}}').status, 'mismatch');
+  // numbers are read exactly: no rounding through floating point
+  assert.equal(two('{"state":{"x":0.0e3}}').status, 'conforms');
+  assert.equal(two('{"state":{"x":1e-1000}}').status, 'mismatch');
+  const big = (n: string, json: string) => conform({ root: 'Big', modules: { Big: `---- MODULE Big ----\nVARIABLE x\nInit == x = ${n}\nNext == UNCHANGED x\n====` }, config: 'INIT Init\nNEXT Next', trace: `{"state":{"x":${json}}}` }).status;
+  assert.equal(big('9007199254740992', '9007199254740993.0'), 'mismatch');
+  assert.equal(big('9007199254740993', '9007199254740993.0'), 'conforms');
+  assert.equal(big('9007199254740992', '9.007199254740992e15'), 'conforms');
 });
 
 test('trace errors are reported with their line, apart from mismatches', () => {
@@ -282,6 +289,11 @@ test('trace errors are reported with their line, apart from mismatches', () => {
   bad('[1]');
   bad('{"state":{"x":0,"x":0}}');
   bad('{"level":"info"}');
+  bad('{"state":{"x":00}}');
+  bad('{"state":{"x":0.}}');
+  bad('{"state":{"x":0},"note":"a\tb"}'); // a raw tab
+  assert.match(bad('{"params":[]}\n{"state":{"x":0}}').message!, /"params" needs an "action"/);
+  bad('{"params":1}\n{"state":{"x":0}}');
   bad('');
   assert.throws(() => conform({ root: 'Two', modules: { Two: TWO.replace('Init ==', 'Init =') }, config: 'INIT Init\nNEXT Next', trace: [] }), TlaError);
 });

@@ -216,30 +216,84 @@ impl<'a> JsonParser<'a> {
         }
     }
     fn number(&mut self) -> Result<Json, JsonError> {
+        // RFC 8259 grammar: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?
         let start = self.pos;
-        let mut integral = true;
-        if self.peek() == Some(b'-') {
+        let digits = |p: &mut Self| {
+            let s = p.pos;
+            while matches!(p.peek(), Some(b'0'..=b'9')) {
+                p.pos += 1;
+            }
+            p.pos - s
+        };
+        let negative = self.peek() == Some(b'-');
+        if negative {
             self.pos += 1;
         }
-        while let Some(c) = self.peek() {
-            match c {
-                b'0'..=b'9' => {}
-                b'.' | b'e' | b'E' | b'+' | b'-' => integral = false,
-                _ => break,
-            }
+        let int_start = self.pos;
+        let int_len = digits(self);
+        if int_len == 0 || (int_len > 1 && self.b[int_start] == b'0') {
+            return self.fail("invalid JSON number");
+        }
+        let mut frac = (0, 0);
+        if self.peek() == Some(b'.') {
             self.pos += 1;
-        }
-        let t = std::str::from_utf8(&self.b[start..self.pos]).unwrap_or("");
-        if integral {
-            if let Ok(i) = t.parse::<i64>() {
-                return Ok(Json::Int(i));
+            frac = (self.pos, digits(self));
+            if frac.1 == 0 {
+                return self.fail("invalid JSON number");
             }
         }
-        match t.parse::<f64>() {
-            // 1.0 and 1e3 are integers; anything larger than 2^53 written as a float has lost digits
-            Ok(f) if !integral && f.fract() == 0.0 && f.abs() <= 9007199254740992.0 => Ok(Json::Int(f as i64)),
-            Ok(f) => Ok(Json::Num(f)),
-            Err(_) => self.fail("invalid JSON number"),
+        let mut exp: Option<i64> = None;
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.pos += 1;
+            let sign = match self.peek() {
+                Some(b'-') => {
+                    self.pos += 1;
+                    -1
+                }
+                Some(b'+') => {
+                    self.pos += 1;
+                    1
+                }
+                _ => 1,
+            };
+            let s = self.pos;
+            if digits(self) == 0 {
+                return self.fail("invalid JSON number");
+            }
+            // An exponent beyond any i64 saturates; the value then has no exact integer form.
+            let e = std::str::from_utf8(&self.b[s..self.pos]).unwrap_or("").parse::<i64>().unwrap_or(i64::MAX / 2);
+            exp = Some(sign * e.min(i64::MAX / 2));
+        }
+        let text = std::str::from_utf8(&self.b[start..self.pos]).unwrap_or("");
+        // Exact integral value: the decimal digits and a power of ten, never through f64.
+        let mut mantissa: Vec<u8> = self.b[int_start..int_start + int_len].to_vec();
+        mantissa.extend_from_slice(&self.b[frac.0..frac.0 + frac.1]);
+        let mut power = exp.unwrap_or(0) - frac.1 as i64;
+        while mantissa.len() > 1 && mantissa[mantissa.len() - 1] == b'0' {
+            mantissa.pop();
+            power += 1;
+        }
+        let first = mantissa.iter().position(|&d| d != b'0');
+        let exact = match first {
+            None => Some(0i64),
+            Some(_) if power < 0 => None,
+            Some(i) if (mantissa.len() - i) as i64 + power > 19 => None,
+            Some(i) => {
+                let mut v: i128 = 0;
+                for &d in &mantissa[i..] {
+                    v = v * 10 + (d - b'0') as i128;
+                }
+                for _ in 0..power {
+                    v *= 10;
+                }
+                let v = if negative { -v } else { v };
+                i64::try_from(v).ok()
+            }
+        };
+        match exact {
+            Some(i) => Ok(Json::Int(i)),
+            // A fraction or an integer beyond 64 bits: it matches no TLA+ value.
+            None => Ok(Json::Num(text.parse::<f64>().unwrap_or(f64::NAN))),
         }
     }
     fn hex4(&mut self) -> Result<u32, JsonError> {
@@ -267,6 +321,7 @@ impl<'a> JsonParser<'a> {
             match c {
                 b'"' => break,
                 b'\n' => return self.fail("unterminated JSON string"),
+                c if c < 0x20 => return self.fail("a control character in a JSON string must be escaped"),
                 b'\\' => {
                     let e = match self.peek() {
                         Some(e) => e,
@@ -569,7 +624,12 @@ pub fn read_observations(model: &Model, text: &str) -> Result<(Vec<Observation>,
             Some(Json::Obj(o)) => Some(o),
             Some(_) => return Err(bad("\"state\" must be a JSON object mapping variable names to values".into())),
         };
-        if action.is_none() && st.is_none() {
+        let params = match j.get("params") {
+            None | Some(Json::Null) => None,
+            Some(p @ (Json::Arr(_) | Json::Obj(_))) => Some(p.clone()),
+            Some(_) => return Err(bad("\"params\" must be an array (in the order of the action's parameters) or an object (by parameter name)".into())),
+        };
+        if action.is_none() && st.is_none() && params.is_none() {
             ignored += 1;
             continue;
         }
@@ -591,11 +651,6 @@ pub fn read_observations(model: &Model, text: &str) -> Result<(Vec<Observation>,
             }
             state.push((idx, v.clone()));
         }
-        let params = match j.get("params") {
-            None | Some(Json::Null) => None,
-            Some(p @ (Json::Arr(_) | Json::Obj(_))) => Some(p.clone()),
-            Some(_) => return Err(bad("\"params\" must be an array (in the order of the action's parameters) or an object (by parameter name)".into())),
-        };
         if let Some(a) = &action {
             let named: Vec<&Action> = model.actions.iter().filter(|x| &x.name == a).collect();
             if named.is_empty() {
