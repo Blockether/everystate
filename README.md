@@ -134,16 +134,18 @@ the WebAssembly build is single-threaded.
 
 ## Keeping the states in SQLite
 
-By default every state found stays in memory until the check ends. A state store keeps the states in
-a SQLite database instead; verdict, counts, depth and counterexample are the same.
+A safety check already keeps little per state in memory (see [Speed](#speed)). What still stays there
+is the values that states share and, with temporal properties, `-dump`, or a specification that prints
+or sets TLC registers, every state. A state store keeps the states in a SQLite database instead;
+verdict, counts, depth and counterexample are the same.
 
 ```sh
 cargo build --release --features sqlite      # the SQLite store is an optional cargo feature
 everystate -store sqlite:states.db Spec.tla
 ```
 
-- What stays in memory is 50 to 70 bytes per state (the fingerprints and a few numbers), not the states.
-  On MCLamportMutex (724,274 states) peak memory goes from 607 MB to 70 MB for 3 % more time,
+- What stays in memory is 40 to 65 bytes per state (the fingerprints and a few numbers), not the states.
+  On MCLamportMutex (724,274 states) peak memory goes from 119 MB to 63 MB for 7 % more time,
   with 98 MB on disk.
 - It pays where states are large and mostly different. Where the default search already keeps a state
   in a few bytes (models whose states share most of their values, such as actors exchanging
@@ -328,6 +330,12 @@ With one worker everystate is the fastest of the four on every model that runs l
 3.0x to 11.4x faster than tlc-rs, 1.4x to 6.8x faster than tla-ts and 1.2x to 11.3x faster than TLC.
 tlc-rs uses the least memory on the models it supports. All 15 models, four-worker results, memory and
 the method are in [BENCHMARK.md](BENCHMARK.md).
+
+Memory: a safety check does not keep a state once it has been expanded, so beyond the values that
+states share it holds 40 to 65 bytes per distinct state (the fingerprint twice, the parent and the
+action), with any number of workers: 732 MB for a 14-million-state model. A counterexample's states
+are found again by taking its steps. With temporal properties or `-dump` the states and the graph
+are all in memory.
 
 ## Not supported
 
