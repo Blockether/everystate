@@ -472,6 +472,15 @@ fn prefer_fast_cores() {
 fn prefer_fast_cores() {}
 
 fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, rx: Receiver<ToWorker>, tx: Sender<FromWorker>, busy: Arc<Busy>) {
+    if crate::arena::enabled() {
+        // SAFETY: the worker returns nothing and its thread ends after it: its model, and every
+        // reference into it, go with it
+        unsafe { crate::arena::scope(|| worker_run(factory, flags, rx, tx, busy)) }
+    } else {
+        worker_run(factory, flags, rx, tx, busy)
+    }
+}
+fn worker_run(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, rx: Receiver<ToWorker>, tx: Sender<FromWorker>, busy: Arc<Busy>) {
     set_stack_limit(STACK - (64 << 20));
     set_worker(true);
     prefer_fast_cores();
@@ -604,9 +613,15 @@ fn worker_main(factory: Arc<dyn Fn() -> R<Model> + Send + Sync>, flags: Flags, r
     if let Some(r) = ck.eval_report() {
         eprint!("{}: {}", std::thread::current().name().unwrap_or("worker"), r);
     }
-    // the process is about to end or goes on without this thread: nothing here is worth tearing down
-    std::mem::forget(ck);
-    std::mem::forget(model);
+    // the command line is about to end or goes on without this thread: nothing here is worth tearing
+    // down. An embedding that checks many models frees it (`arena`).
+    if crate::arena::enabled() {
+        drop(ck);
+        drop(model);
+    } else {
+        std::mem::forget(ck);
+        std::mem::forget(model);
+    }
 }
 
 /// Expands one state as the sequential loop does (same evaluations in the same order, same TLCGet("level")),

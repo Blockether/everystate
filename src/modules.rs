@@ -81,8 +81,8 @@ impl Def {
         }
     }
 }
-pub fn leak<T>(x: T) -> &'static T {
-    Box::leak(Box::new(x))
+pub fn leak<T: 'static>(x: T) -> &'static T {
+    crate::arena::leak_box(Box::new(x))
 }
 
 #[derive(Copy, Clone)]

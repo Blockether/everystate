@@ -1254,7 +1254,7 @@ impl Parser {
                 self.js.pop();
                 self.expect_kw("IN")?;
                 let body = self.parse_expr()?;
-                Ok(self.mk_t(t, E::Let { defs: defs.leak(), body: Box::leak(Box::new(body)) }))
+                Ok(self.mk_t(t, E::Let { defs: crate::arena::leak_box(defs.into_boxed_slice()), body: crate::arena::leak_box(Box::new(body)) }))
             }
             "CHOOSE" => {
                 self.next()?;

@@ -3,12 +3,12 @@
 //! cross to Python as plain data: the state graph in columns (a value id per variable per state, and
 //! each distinct value once), the trace in the same columns, and the action instances with typed
 //! arguments.
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
-use std::sync::{mpsc, Mutex};
+use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use everystate::conform as conf;
@@ -26,41 +26,11 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// As the command-line binary: deeply recursive definitions need a large stack.
 const STACK: usize = 1 << 30;
 
-// ---------------------------------------------------------------- the engine thread
 
-type Job = Box<dyn FnOnce() + Send>;
-static ENGINE: Mutex<Option<mpsc::Sender<Job>>> = Mutex::new(None);
-thread_local! {
-    /// Set by a job that panicked: the engine thread's state may be broken, so the thread ends and
-    /// the next call starts a new one.
-    static BROKEN: Cell<bool> = const { Cell::new(false) };
-}
+// ---------------------------------------------------------------- the engine threads
 
-fn engine() -> Result<mpsc::Sender<Job>, String> {
-    let mut slot = ENGINE
-        .lock()
-        .map_err(|_| "engine lock poisoned".to_string())?;
-    if let Some(tx) = slot.as_ref() {
-        return Ok(tx.clone());
-    }
-    let (tx, rx) = mpsc::channel::<Job>();
-    std::thread::Builder::new()
-        .name("everystate-engine".into())
-        .stack_size(STACK)
-        .spawn(move || {
-            everystate::eval::set_stack_limit(STACK - (64 << 20));
-            prefer_fast_cores();
-            while let Ok(job) = rx.recv() {
-                job();
-                if BROKEN.with(|b| b.get()) {
-                    break;
-                }
-            }
-        })
-        .map_err(|e| format!("cannot start the engine thread: {e}"))?;
-    *slot = Some(tx.clone());
-    Ok(tx)
-}
+/// One check at a time: the engine keeps run settings (the number of workers) in process globals.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// macOS: as the engine's own workers, run on a performance core; a thread of the default quality
 /// of service may run on an efficiency core, which takes about twice as long.
@@ -86,27 +56,29 @@ fn panic_text(p: Box<dyn std::any::Any + Send>) -> String {
     format!("everystate panicked: {m}")
 }
 
-/// Runs `f` on the engine thread and waits for it without holding the GIL.
+/// Runs `f` on a new engine thread and waits for it without holding the GIL. The thread frees
+/// the trees of the run when `f` returns (`arena::scope`) and then ends, taking its caches along:
+/// memory stays flat over many checks, and a panic leaves nothing behind.
 fn on_engine<T: Send + 'static>(
     py: Python<'_>,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> PyResult<T> {
     py.detach(move || {
-        let (tx, rx) = mpsc::sync_channel(1);
-        let job: Job = Box::new(move || {
-            let r = catch_unwind(AssertUnwindSafe(f));
-            if r.is_err() {
-                BROKEN.with(|b| b.set(true));
-                if let Ok(mut slot) = ENGINE.lock() {
-                    *slot = None;
-                }
-            }
-            let _ = tx.send(r.map_err(panic_text));
-        });
-        engine()?
-            .send(job)
-            .map_err(|_| "the engine thread stopped".to_string())?;
-        rx.recv()
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let thread = std::thread::Builder::new()
+            .name("everystate-engine".into())
+            .stack_size(STACK)
+            .spawn(move || {
+                everystate::eval::set_stack_limit(STACK - (64 << 20));
+                prefer_fast_cores();
+                // SAFETY: `f` returns plain data (no references into the model) and this thread
+                // ends right after the scope
+                catch_unwind(AssertUnwindSafe(|| unsafe { everystate::arena::scope(f) }))
+                    .map_err(panic_text)
+            })
+            .map_err(|e| format!("cannot start the engine thread: {e}"))?;
+        thread
+            .join()
             .map_err(|_| "the engine thread stopped".to_string())?
     })
     .map_err(PyRuntimeError::new_err)
@@ -850,6 +822,7 @@ fn _panic(py: Python<'_>) -> PyResult<()> {
 
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    everystate::arena::enable();
     m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_class::<Column>()?;
     m.add_function(wrap_pyfunction!(conform, m)?)?;

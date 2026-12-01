@@ -2,6 +2,7 @@
 //! and process access (see `host`), so it also builds for WebAssembly.
 pub mod ast;
 pub mod bundled;
+pub mod arena;
 pub mod cfg;
 pub mod checker;
 pub mod codec;

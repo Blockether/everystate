@@ -474,6 +474,10 @@ const NO_CDOT: &str = "The current version of TLC does not support action compos
 pub fn ev() -> &'static Evaluator {
     EV.with(|e| e.get()).expect("evaluator not initialised")
 }
+/// Forgets this thread's evaluator (`arena::scope` frees it).
+pub(crate) fn forget_evaluator() {
+    EV.with(|e| e.set(None));
+}
 
 enum Looked {
     Val(Value),
@@ -564,7 +568,7 @@ fn undefined_ident<T>(name: Name) -> R<T> {
 
 impl Evaluator {
     pub fn create() -> &'static Evaluator {
-        let e: &'static Evaluator = Box::leak(Box::new(Evaluator {
+        let e: &'static Evaluator = crate::arena::leak_box(Box::new(Evaluator {
             nvars: Cell::new(0),
             var_names: RefCell::new(vec![]),
             cur: RefCell::new(StateData::blank(0)),
