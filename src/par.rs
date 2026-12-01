@@ -1067,24 +1067,29 @@ struct Engine {
     txs: Vec<Sender<ToWorker>>,
     rx: Receiver<FromWorker>,
     fps: Arc<FpSet>,
+    /// joined on drop: no worker outlives its run, so the next run can reset the process-wide tables
+    threads: Vec<std::thread::JoinHandle<()>>,
 }
 impl Engine {
     /// Starts the workers; they load the specification meanwhile (`wait_ready`).
     fn spawn(cfg: &ParConfig, flags: Flags, busy: &[Arc<Busy>]) -> Result<Engine, String> {
         let (tx, rx) = channel::<FromWorker>();
-        let mut txs = vec![];
+        // the engine exists before the first worker, so that every return joins the workers started
+        let mut engine = Engine { verdicts: Arc::new([]), txs: vec![], rx, fps: Arc::new(FpSet::with_capacity(2)), threads: vec![] };
         for i in 0..cfg.workers {
             let (wtx, wrx) = channel::<ToWorker>();
             let (factory, tx, busy) = (cfg.factory.clone(), tx.clone(), busy[i].clone());
             let spawned = std::thread::Builder::new().name(format!("worker-{}", i + 1)).stack_size(STACK).spawn(move || worker_main(factory, flags, wrx, tx, busy));
-            if spawned.is_err() {
-                return Err("a worker thread could not be started".into());
+            match spawned {
+                Ok(h) => engine.threads.push(h),
+                Err(_) => return Err("a worker thread could not be started".into()),
             }
-            txs.push(wtx);
+            engine.txs.push(wtx);
         }
         drop(tx);
-        Ok(Engine { verdicts: Arc::new([]), txs, rx, fps: Arc::new(FpSet::with_capacity(2)) })
+        Ok(engine)
     }
+
     /// Waits until every worker has loaded the specification.
     fn wait_ready(self) -> Result<Engine, String> {
         let mut failure = None;
@@ -1174,6 +1179,9 @@ impl Drop for Engine {
     fn drop(&mut self) {
         for tx in &self.txs {
             let _ = tx.send(ToWorker::Exit);
+        }
+        for h in self.threads.drain(..) {
+            let _ = h.join();
         }
     }
 }

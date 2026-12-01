@@ -29,7 +29,8 @@ const STACK: usize = 1 << 30;
 
 // ---------------------------------------------------------------- the engine threads
 
-/// One check at a time: the engine keeps run settings (the number of workers) in process globals.
+/// One check at a time: the engine keeps run settings (the number of workers) and the string
+/// table in process globals.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// macOS: as the engine's own workers, run on a performance core; a thread of the default quality
@@ -71,6 +72,9 @@ fn on_engine<T: Send + 'static>(
             .spawn(move || {
                 everystate::eval::set_stack_limit(STACK - (64 << 20));
                 prefer_fast_cores();
+                // ONE_AT_A_TIME is held and the workers of the last run have ended: each check
+                // orders its strings as in a new process
+                everystate::intern::reset_strings();
                 // SAFETY: `f` returns plain data (no references into the model) and this thread
                 // ends right after the scope
                 catch_unwind(AssertUnwindSafe(|| unsafe { everystate::arena::scope(f) }))

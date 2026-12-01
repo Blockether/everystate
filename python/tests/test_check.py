@@ -1,6 +1,8 @@
 """The binding against the corpus (verdicts checked with TLC 2.19) and the data contract."""
 
 import collections
+import subprocess
+import sys
 import json
 from pathlib import Path
 
@@ -176,3 +178,22 @@ def test_a_quantified_liveness_property_keeps_its_name():
     cfg = "SPECIFICATION Spec\nCONSTANT Jobs = {j1, j2}\nPROPERTY Finishes\n"
     r = es.check("Q", config=cfg, modules={"Q": spec}, deadlock=False)
     assert (r.status, r.property) == ("liveness", "Finishes")
+
+
+def test_an_earlier_check_does_not_change_the_order_of_strings():
+    # A new interpreter, so that no earlier check of this process has seen the strings.
+    code = """
+import everystate as es
+first = ('---- MODULE First ----\\nVARIABLE y\\nInit == y = "zeta"\\n'
+         'Next == y\\' = IF y = "zeta" THEN "alpha" ELSE "zeta"\\n====')
+pick = ('---- MODULE Pick ----\\nVARIABLE x\\n'
+        'Init == x = CHOOSE s \\\\in {"alpha", "zeta"} : TRUE\\n'
+        'Next == UNCHANGED x\\nIsAlpha == x = "alpha"\\n====')
+for workers in (1, 4):
+    es.check("First", config="INIT Init\\nNEXT Next\\n", modules={"First": first}, workers=workers)
+    r = es.check("Pick", config="INIT Init\\nNEXT Next\\nINVARIANT IsAlpha\\n",
+                 modules={"Pick": pick}, workers=workers)
+    print(r.status)
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["ok", "ok"]

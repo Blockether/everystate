@@ -39,6 +39,15 @@ struct GlobalStrs {
 }
 static GLOBAL_STRS: Mutex<Option<GlobalStrs>> = Mutex::new(None);
 
+/// Empties the process-wide string table. A host that runs many checks in one process calls it
+/// before each one, so that string ids follow the first-seen order of that run alone, as in a new
+/// process, and the order of values (and `CHOOSE`) is the same as TLC's. Call it only on a new thread
+/// (the caches of this file are per thread and keep the old ids), when no other thread of an earlier
+/// run is alive and no id or value of an earlier run is still in use.
+pub fn reset_strings() {
+    *GLOBAL_STRS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// Ids from here on are private to one worker thread: a string that worker made and the table does not have.
 const PROVISIONAL: u32 = 0x4000_0000;
 
