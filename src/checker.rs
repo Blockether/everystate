@@ -714,7 +714,7 @@ pub struct Checker<'a> {
     pub(crate) par: Option<Box<crate::par::Par>>,
     /// Successors are kept as rows of a reusable buffer and a state is allocated only when its fingerprint
     /// is new. Possible when nothing but the fingerprint set looks at a generated state: no CONSTRAINT,
-    /// ACTION_CONSTRAINT, VIEW, SYMMETRY, action property or recorded graph. Otherwise every successor is
+    /// ACTION_CONSTRAINT, VIEW, SYMMETRY or action property (a recorded graph keeps only ids). Otherwise every successor is
     /// allocated before it is looked up.
     flat: bool,
     /// the compiled actions and invariants (see compile.rs); None with EVERYSTATE_EVAL=tree
@@ -751,7 +751,6 @@ impl<'a> Checker<'a> {
     pub fn new(model: &'a Model, mut opts: CheckOptions) -> Checker<'a> {
         let ev = model.ev;
         let ext = opts.store.take().map(|p| Box::new(crate::store::Stored::new(p, model.vars.len())));
-        let opts_record = opts.record_graph;
         crate::hashcons::reset();
         ev.stats.active.set(true);
         ev.stats.check_deadlock.set(opts.check_deadlock);
@@ -825,8 +824,7 @@ impl<'a> Checker<'a> {
             cur_level: 0,
             empty: StateData::blank(0),
             plans: if crate::compile::enabled() { Some(crate::compile::compile(model, ext.is_none())) } else { None },
-            flat: !opts_record
-                && model.constraints.is_empty()
+            flat: model.constraints.is_empty()
                 && model.action_constraints.is_empty()
                 && model.implied_actions.is_empty()
                 && model.view.is_none()
@@ -1971,9 +1969,17 @@ impl<'a> Checker<'a> {
                 let ai = succ_act[i] as usize;
                 let mut known_fp: Option<u64> = None;
                 let t = if idmode {
-                    if row_fps[i].is_some_and(|fp| self.fps.contains(fp)) {
-                        self.generated += 1;
-                        continue;
+                    if let Some(fp) = row_fps[i] {
+                        // (a recorded graph needs the id of a state seen before: its edge is kept)
+                        let seen = if record { self.fps.get(fp) } else { self.fps.contains(fp).then_some(0) };
+                        if let Some(ex) = seen {
+                            self.generated += 1;
+                            if record {
+                                self.succ[sid].push(ex);
+                                self.succ_act[sid].push(ai as u32);
+                            }
+                            continue;
+                        }
                     }
                     // a new state (or one to be told so from its values): its row, built now if it is a
                     // recipe
@@ -2006,12 +2012,19 @@ impl<'a> Checker<'a> {
                     match row_fps[i] {
                         Some(fp) if m.invariants.is_empty() => {
                             // a new state that nothing looks at: no values are built for it
+                            let nid = self.states.len() as u32;
                             self.fps.put(fp, self.set_id());
                             self.store.push_row(row, &r);
                             self.states.push(self.empty.clone());
                             self.parent.push(sid as u32);
                             self.note_state(lvl + 1, fp);
                             self.act.push(ai as i32);
+                            if record {
+                                self.succ.push(vec![]);
+                                self.succ_act.push(vec![]);
+                                self.succ[sid].push(nid);
+                                self.succ_act[sid].push(ai as u32);
+                            }
                             if lvl + 1 > self.depth {
                                 self.depth = lvl + 1;
                                 ev.stats.diameter.set(self.depth as i64);
@@ -2029,9 +2042,18 @@ impl<'a> Checker<'a> {
                     self.generated += 1;
                     let row = &rows[i * nv..(i + 1) * nv];
                     match self.row_fingerprint(&s, &pterms, row) {
-                        // seen before: nothing else looks at this successor, so no state is built for it
-                        Ok(fp) if self.fps.contains(fp) => continue,
-                        Ok(fp) => known_fp = Some(fp),
+                        // seen before: nothing else looks at this successor (a recorded graph keeps only
+                        // its id), so no state is built for it
+                        Ok(fp) => match if record { self.fps.get(fp) } else { self.fps.contains(fp).then_some(0) } {
+                            Some(ex) => {
+                                if record {
+                                    self.succ[sid].push(ex);
+                                    self.succ_act[sid].push(ai as u32);
+                                }
+                                continue;
+                            }
+                            None => known_fp = Some(fp),
+                        },
                         Err(_) => {} // reported below, as when every successor is a state
                     }
                     StateData::new(row.to_vec())
