@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections import Counter
 from dataclasses import replace
@@ -248,7 +249,8 @@ def mermaid_parser(tmp_path_factory):
         (js / name).write_bytes((source / name).read_bytes())
     env = {k: v for k, v in os.environ.items() if k != "NODE_OPTIONS"}
     subprocess.run(
-        ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+        # Windows runs npm as npm.cmd, which only a resolved path starts.
+        [shutil.which("npm") or "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         cwd=js,
         env=env,
         check=True,
@@ -257,7 +259,7 @@ def mermaid_parser(tmp_path_factory):
 
     def parse(diagrams, render_smoke):
         result = subprocess.run(
-            ["node", "parse.mjs"],
+            [shutil.which("node") or "node", "parse.mjs"],
             check=False,
             cwd=js,
             env=env,
